@@ -43,7 +43,6 @@ jobs:
             whitelist.json
             banned-players.json
             banned-ips.json
-            server.properties
           key: nebula-server-state-${{ github.run_id }}
           restore-keys: |
             nebula-server-state-
