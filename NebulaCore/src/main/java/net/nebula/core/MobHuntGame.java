@@ -1135,9 +1135,24 @@ public final class MobHuntGame implements Listener {
             player.setWalkSpeed(0.2f);
             player.setFlySpeed(0.1f);
             if (plugin instanceof NebulaCore core) {
-                // Use the network's single lobby-return path so every player gets
-                // the same compass/clock loadout and refreshed HUD after every match.
+                // Use the network lobby flow, then verify the teleport actually
+                // completed. The hunter gets the same guaranteed return as hiders.
                 core.returnPlayerToLobby(player);
+                UUID returningId = id;
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    Player returning = Bukkit.getPlayer(returningId);
+                    if (returning == null || !returning.isOnline()) return;
+                    if (!returning.getWorld().equals(lobby.getWorld())
+                            || returning.getLocation().distanceSquared(lobby) > 16.0) {
+                        returning.teleport(lobby);
+                        returning.sendMessage(PREFIX + ChatColor.GREEN + "You have been returned to the lobby.");
+                    }
+                    returning.setWalkSpeed(0.2f);
+                    returning.setFlySpeed(0.1f);
+                    returning.setAllowFlight(false);
+                    returning.setFlying(false);
+                    returning.updateInventory();
+                }, 5L);
             } else {
                 PlayerSnapshot snapshot = active.snapshots.get(id);
                 if (snapshot != null) snapshot.restoreAtLobby(player, lobby, plugin);
