@@ -515,8 +515,7 @@ public final class MobHuntGame implements Listener {
         Inventory inv = Bukkit.createInventory(null, 54, PICK_TITLE);
         for (int i = 0; i < HUNTER_TOOLS.size(); i++) {
             Material material = HUNTER_TOOLS.get(i);
-            inv.setItem(i, named(material, ChatColor.AQUA + pretty(material.name()),
-                    "Choose this as one of your 2 tools"));
+            inv.setItem(i, createHunterTool(material));
         }
         inv.setItem(49, named(Material.LIME_DYE, ChatColor.GREEN + "Pick 2 tools",
                 "Selected: 0/2", "Click two different items"));
@@ -528,7 +527,10 @@ public final class MobHuntGame implements Listener {
             ItemStack potion = new ItemStack(material);
             PotionMeta meta = (PotionMeta) potion.getItemMeta();
             meta.setBasePotionType(material == Material.POTION ? PotionType.STRENGTH : PotionType.TURTLE_MASTER);
-            meta.setDisplayName(ChatColor.GOLD + (material == Material.POTION ? "Strength Potion" : "Guardian Potion"));
+            if (material == Material.POTION) {
+                meta.addCustomEffect(new PotionEffect(PotionEffectType.STRENGTH, 1800, 1, false, true, true), true);
+            }
+            meta.setDisplayName(ChatColor.GOLD + (material == Material.POTION ? "Strength II Potion" : "Guardian Potion"));
             meta.setLore(List.of(ChatColor.GRAY + (material == Material.POTION
                     ? "Strength II • 1:30" : "Resistance • defensive boost")));
             potion.setItemMeta(meta);
@@ -541,7 +543,8 @@ public final class MobHuntGame implements Listener {
         if (material == Material.GOLDEN_APPLE) return named(material, ChatColor.GOLD + "Golden Apple", "Restores health and grants absorption");
         if (material == Material.ENCHANTED_GOLDEN_APPLE) return named(material, ChatColor.LIGHT_PURPLE + "Enchanted Golden Apple", "Powerful emergency recovery");
         if (material == Material.TOTEM_OF_UNDYING) return named(material, ChatColor.GOLD + "Second Chance Totem", "Can save you from one fatal hit");
-        return new ItemStack(material);
+        return named(material, ChatColor.AQUA + pretty(material.name()),
+                "Choose this as one of your 2 tools");
     }
 
     @EventHandler
@@ -1174,9 +1177,11 @@ public final class MobHuntGame implements Listener {
                 if (!world.getPlayers().isEmpty()) {
                     waitedTicks++;
                     if (waitedTicks > 600) {
-                        arenaRegenerating = false;
-                        plugin.getLogger().warning("Mob Hunt arena reset postponed: players remained in the arena for 30 seconds.");
-                        cancel();
+                        for (Player remaining : new ArrayList<>(world.getPlayers())) {
+                            remaining.teleport(lobby);
+                            remaining.sendMessage(PREFIX + ChatColor.YELLOW + "The village is resetting; you were returned to the lobby.");
+                        }
+                        waitedTicks = 0;
                     }
                     return;
                 }
