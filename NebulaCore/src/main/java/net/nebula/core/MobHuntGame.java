@@ -37,6 +37,7 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -52,6 +53,8 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.PotionMeta;
+import org.bukkit.potion.PotionType;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -110,6 +113,8 @@ public final class MobHuntGame implements Listener {
             "HOGLIN", "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "BOGGED"
     );
     private static final List<Material> HUNTER_TOOLS = List.of(
+            Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
+            Material.SPLASH_POTION, Material.SHIELD, Material.TOTEM_OF_UNDYING,
             Material.SPYGLASS, Material.MAP, Material.FEATHER, Material.OAK_PLANKS,
             Material.LADDER, Material.TORCH, Material.WATER_BUCKET, Material.HAY_BLOCK,
             Material.SLIME_BALL, Material.SCAFFOLDING, Material.LANTERN, Material.CLOCK,
@@ -132,6 +137,7 @@ public final class MobHuntGame implements Listener {
     private boolean queueAccelerated;
     private Match match;
     private boolean ready;
+    private boolean arenaRegenerating;
     private int arenaBaseY;
     private int arenaCenterX;
     private int arenaCenterZ;
@@ -321,6 +327,13 @@ public final class MobHuntGame implements Listener {
     }
 
     private void startMatch() {
+        if (arenaRegenerating) {
+            broadcast(ChatColor.YELLOW + "The village is being restored. Your queue is saved; the match will start shortly.");
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (match == null && queue.size() >= MIN_PLAYERS) startMatch();
+            }, 40L);
+            return;
+        }
         List<Player> players = queue.stream().map(Bukkit::getPlayer)
                 .filter(p -> p != null && p.isOnline()).collect(Collectors.toCollection(ArrayList::new));
         queue.clear();
@@ -405,11 +418,14 @@ public final class MobHuntGame implements Listener {
                 Player currentHunter = Bukkit.getPlayer(active.hunter);
                 if (currentHunter != null) {
                     currentHunter.setWalkSpeed(0.2f);
+                    currentHunter.setVelocity(new org.bukkit.util.Vector(0, 0, 0));
+                    currentHunter.setFlying(false);
+                    currentHunter.setAllowFlight(false);
                     currentHunter.removePotionEffect(PotionEffectType.DARKNESS);
                     Set<Material> chosenTools = active.selectedTools.computeIfAbsent(active.hunter, ignored -> EnumSet.noneOf(Material.class));
                     for (Material fallback : HUNTER_TOOLS) {
                         if (chosenTools.size() >= 2) break;
-                        if (chosenTools.add(fallback)) currentHunter.getInventory().addItem(new ItemStack(fallback));
+                        if (chosenTools.add(fallback)) currentHunter.getInventory().addItem(createHunterTool(fallback));
                     }
                     if (chosenTools.size() == 2) currentHunter.sendMessage(PREFIX + ChatColor.GREEN + "Your 2 tools are ready.");
                     currentHunter.sendTitle(ChatColor.GOLD + "GO!", ChatColor.GRAY + "Defeat the hiders!", 0, 25, 5);
@@ -507,6 +523,44 @@ public final class MobHuntGame implements Listener {
         player.openInventory(inv);
     }
 
+    private ItemStack createHunterTool(Material material) {
+        if (material == Material.POTION || material == Material.SPLASH_POTION) {
+            ItemStack potion = new ItemStack(material);
+            PotionMeta meta = (PotionMeta) potion.getItemMeta();
+            meta.setBasePotionType(material == Material.POTION ? PotionType.STRENGTH : PotionType.TURTLE_MASTER);
+            meta.setDisplayName(ChatColor.GOLD + (material == Material.POTION ? "Strength Potion" : "Guardian Potion"));
+            meta.setLore(List.of(ChatColor.GRAY + (material == Material.POTION
+                    ? "Strength II • 1:30" : "Resistance • defensive boost")));
+            potion.setItemMeta(meta);
+            return potion;
+        }
+        if (material == Material.SHIELD) {
+            return named(material, ChatColor.AQUA + "Invincibility Shield",
+                    "Right-click for 5 seconds of strong resistance", "One use");
+        }
+        if (material == Material.GOLDEN_APPLE) return named(material, ChatColor.GOLD + "Golden Apple", "Restores health and grants absorption");
+        if (material == Material.ENCHANTED_GOLDEN_APPLE) return named(material, ChatColor.LIGHT_PURPLE + "Enchanted Golden Apple", "Powerful emergency recovery");
+        if (material == Material.TOTEM_OF_UNDYING) return named(material, ChatColor.GOLD + "Second Chance Totem", "Can save you from one fatal hit");
+        return new ItemStack(material);
+    }
+
+    @EventHandler
+    public void onHunterPowerup(PlayerInteractEvent event) {
+        Match active = match;
+        Player player = event.getPlayer();
+        if (active == null || active.ending || !player.getUniqueId().equals(active.hunter)
+                || active.hunterLocked || !isMatchPlayer(player)) return;
+        ItemStack held = event.getItem();
+        if (held == null || held.getType() != Material.SHIELD || !held.hasItemMeta()
+                || !ChatColor.stripColor(held.getItemMeta().getDisplayName()).equals("Invincibility Shield")) return;
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
+                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
+        event.setCancelled(true);
+        player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 100, 4, false, true, true));
+        held.setAmount(held.getAmount() - 1);
+        player.sendMessage(PREFIX + ChatColor.AQUA + "Invincibility activated for 5 seconds!");
+    }
+
     @EventHandler
     public void onHunterToolClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player) || !event.getView().getTitle().equals(PICK_TITLE)) return;
@@ -532,7 +586,7 @@ public final class MobHuntGame implements Listener {
                 + " (" + selected.size() + "/2).");
         if (selected.size() == 2) {
             for (Material material : selected) {
-                player.getInventory().addItem(new ItemStack(material));
+                player.getInventory().addItem(createHunterTool(material));
             }
             player.closeInventory();
         } else {
@@ -1096,9 +1150,10 @@ public final class MobHuntGame implements Listener {
     }
 
     private void regenerateVillageArena() {
-        if (world == null) return;
-        // Players have already been returned to the lobby. Recreate the 11x11
-        // chunk arena from its fixed world seed, restoring broken/placed blocks.
+        if (world == null || arenaRegenerating) return;
+        arenaRegenerating = true;
+        // Rebuild the complete arena footprint. If anyone is still inside, wait
+        // rather than cancelling the reset and leaving the village damaged.
         List<int[]> chunks = new ArrayList<>();
         int centerChunkX = arenaCenterX >> 4;
         int centerChunkZ = arenaCenterZ >> 4;
@@ -1109,20 +1164,43 @@ public final class MobHuntGame implements Listener {
         }
         new BukkitRunnable() {
             private int index = 0;
+            private int waitedTicks = 0;
             @Override public void run() {
-                if (world == null || !world.getPlayers().isEmpty()) {
+                if (world == null) {
+                    arenaRegenerating = false;
                     cancel();
+                    return;
+                }
+                if (!world.getPlayers().isEmpty()) {
+                    waitedTicks++;
+                    if (waitedTicks > 600) {
+                        arenaRegenerating = false;
+                        plugin.getLogger().warning("Mob Hunt arena reset postponed: players remained in the arena for 30 seconds.");
+                        cancel();
+                    }
                     return;
                 }
                 if (index >= chunks.size()) {
+                    world.getChunkAt(arenaCenterX >> 4, arenaCenterZ >> 4).load(true);
+                    arenaBaseY = world.getHighestBlockYAt(arenaCenterX, arenaCenterZ);
+                    world.setSpawnLocation(arenaCenterX, arenaBaseY + 1, arenaCenterZ);
+                    WorldBorder border = world.getWorldBorder();
+                    border.setCenter(arenaCenterX + 0.5, arenaCenterZ + 0.5);
+                    border.setSize(160.0);
+                    border.setDamageBuffer(0.0);
+                    border.setDamageAmount(0.0);
+                    arenaRegenerating = false;
                     cancel();
-                    plugin.getLogger().info("Mob Hunt village arena regenerated from its fixed seed.");
+                    plugin.getLogger().info("Mob Hunt village arena regenerated from its fixed seed (" + chunks.size() + " chunks).");
                     return;
                 }
                 int[] chunk = chunks.get(index++);
-                world.regenerateChunk(chunk[0], chunk[1]);
+                world.getChunkAt(chunk[0], chunk[1]).load(true);
+                if (!world.regenerateChunk(chunk[0], chunk[1])) {
+                    plugin.getLogger().warning("Could not regenerate Mob Hunt chunk " + chunk[0] + "," + chunk[1]);
+                }
             }
-        }.runTaskTimer(plugin, 2L, 1L);
+        }.runTaskTimer(plugin, 20L, 1L);
     }
 
     private void abortMatch(Match active, String reason) {
@@ -1262,12 +1340,43 @@ public final class MobHuntGame implements Listener {
                 if (active.aliveHiders.contains(attacker.getUniqueId())
                         && victim.getUniqueId().equals(active.hunter)) {
                     applyVanillaMobHit(attacker, victim, active.mobForms.getOrDefault(attacker.getUniqueId(), "PIG"));
+                    event.setCancelled(true);
                 }
                 return;
             }
         }
         event.setCancelled(true);
     }
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onHunterHitHider(EntityDamageByEntityEvent event) {
+        Match active = match;
+        if (active == null || active.ending || active.roundEnded) return;
+        Player attacker = null;
+        if (event.getDamager() instanceof Player player) attacker = player;
+        else if (event.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) attacker = shooter;
+        if (attacker == null || !attacker.getUniqueId().equals(active.hunter)
+                || !(event.getEntity() instanceof Player hider)
+                || !active.aliveHiders.contains(hider.getUniqueId())) return;
+        event.setCancelled(true);
+        UUID hiderId = hider.getUniqueId();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (match != active || active.ending || active.roundEnded || !active.aliveHiders.contains(hiderId)) return;
+            active.aliveHiders.remove(hiderId);
+            active.tagged.add(hiderId);
+            incrementStat(active.hunter, "eliminations", 1);
+            DisguiseAPI.undisguiseToAll(hider);
+            for (PotionEffect effect : hider.getActivePotionEffects()) hider.removePotionEffect(effect.getType());
+            hider.setAllowFlight(false);
+            hider.setFlying(false);
+            hider.setWalkSpeed(0.2f);
+            hider.setGameMode(GameMode.SPECTATOR);
+            hider.sendTitle(ChatColor.RED + "FOUND!", ChatColor.GRAY + "You are now spectating", 5, 35, 10);
+            broadcastToMatch(active, ChatColor.GOLD + hider.getName() + ChatColor.GRAY + " was found by the hunter!");
+            updateLastHiderMode(active);
+            if (active.aliveHiders.isEmpty()) endRound(active, true);
+        });
+    }
+
     private void applyVanillaMobHit(Player mobPlayer, Player target, String mob) {
         PotionEffect effect = switch (mob) {
             case "WITHER_SKELETON" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
