@@ -92,7 +92,7 @@ jobs:
       - name: Install Citizens NPC plugin
         run: |
           CITIZENS_URL="https://ci.citizensnpcs.co/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar"
-          curl -fL --retry 3 "$CITIZENS_URL" -o plugins/Citizens-2.0.41.jar
+          if [ ! -s plugins/Citizens-2.0.41.jar ]; then curl -fL --retry 3 "$CITIZENS_URL" -o plugins/Citizens-2.0.41.jar; else echo "Reusing cached Citizens JAR."; fi
           test -s plugins/Citizens-2.0.41.jar
           jar tf plugins/Citizens-2.0.41.jar | grep -q "plugin.yml"
           echo "Citizens installed for player-model lobby NPCs."
@@ -101,19 +101,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p plugins
-          # The previous cached files pinned PacketEvents 2.11.1, which is too old
-          # for LibsDisguises on 1.21.11. Remove stale jars and updater leftovers.
-          rm -f plugins/LibsDisguises*.jar plugins/packetevents*.jar
-          rm -rf plugins/update
-
-          curl -fL --retry 3 \
-            "https://github.com/libraryaddict/LibsDisguises/releases/download/v26.11.10/LibsDisguises-26.11.10-Github.jar" \
-            -o plugins/LibsDisguises-26.11.10.jar
+          # Keep existing plugin files and data; only fetch missing compatible JARs.
+          if [ ! -s plugins/LibsDisguises-26.11.10.jar ]; then curl -fL --retry 3 "https://github.com/libraryaddict/LibsDisguises/releases/download/v26.11.10/LibsDisguises-26.11.10-Github.jar" -o plugins/LibsDisguises-26.11.10.jar; else echo "Reusing cached LibsDisguises JAR."; fi
 
           # LibsDisguises 26.11.10 requires the newer PacketEvents API.
-          curl -fL --retry 3 \
-            "https://cdn.modrinth.com/data/HYKaKraK/versions/m78nFxYg/packetevents-spigot-2.14.0.jar" \
-            -o plugins/packetevents-2.14.0.jar
+          if [ ! -s plugins/packetevents-2.14.0.jar ]; then curl -fL --retry 3 "https://cdn.modrinth.com/data/HYKaKraK/versions/m78nFxYg/packetevents-spigot-2.14.0.jar" -o plugins/packetevents-2.14.0.jar; else echo "Reusing cached PacketEvents JAR."; fi
 
           for jar in plugins/LibsDisguises-26.11.10.jar plugins/packetevents-2.14.0.jar; do
             test -s "$jar"
@@ -127,17 +119,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          curl -fL --retry 3 \
-            "https://cdn.modrinth.com/data/9js4IEHC/versions/fPuH4uYs/AuthMe-6.0.1-Paper.jar" \
-            -o plugins/AuthMe-6.0.1-Paper.jar
+          if [ ! -s plugins/AuthMe-6.0.1-Paper.jar ]; then curl -fL --retry 3 "https://cdn.modrinth.com/data/9js4IEHC/versions/fPuH4uYs/AuthMe-6.0.1-Paper.jar" -o plugins/AuthMe-6.0.1-Paper.jar; else echo "Reusing cached AuthMe JAR."; fi
 
-          curl -fL --retry 3 \
-            "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-Core/versions/5.8.2/PAPER/multiverse-core-5.8.2.jar" \
-            -o plugins/Multiverse-Core-5.8.2.jar
+          if [ ! -s plugins/Multiverse-Core-5.8.2.jar ]; then curl -fL --retry 3 "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-Core/versions/5.8.2/PAPER/multiverse-core-5.8.2.jar" -o plugins/Multiverse-Core-5.8.2.jar; else echo "Reusing cached Multiverse-Core JAR."; fi
 
-          curl -fL --retry 3 \
-            "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-Inventories/versions/5.3.2/PAPER/multiverse-inventories-5.3.2.jar" \
-            -o plugins/Multiverse-Inventories-5.3.2.jar
+          if [ ! -s plugins/Multiverse-Inventories-5.3.2.jar ]; then curl -fL --retry 3 "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-Inventories/versions/5.3.2/PAPER/multiverse-inventories-5.3.2.jar" -o plugins/Multiverse-Inventories-5.3.2.jar; else echo "Reusing cached Multiverse-Inventories JAR."; fi
 
           # Authenticate the GitHub API request to avoid unauthenticated rate limits/403s.
           VWG_RELEASE=$(curl -fsSL --retry 3 --retry-all-errors \
@@ -151,7 +137,7 @@ jobs:
             echo "::error::Could not locate the VoidWorldGenerator 1.3.11 release JAR."
             exit 1
           fi
-          curl -fL --retry 3 "$VWG_URL" -o plugins/VoidWorldGenerator-1.3.11.jar
+          if [ ! -s plugins/VoidWorldGenerator-1.3.11.jar ]; then curl -fL --retry 3 "$VWG_URL" -o plugins/VoidWorldGenerator-1.3.11.jar; else echo "Reusing cached VoidWorldGenerator JAR."; fi
 
           GRIM_VERSIONS=$(curl -fsSL -G \
             --data-urlencode 'game_versions=["1.21.11"]' \
@@ -162,7 +148,7 @@ jobs:
             echo "::error::Could not find a GrimAC build for Paper 1.21.11."
             exit 1
           fi
-          curl -fL --retry 3 "$GRIM_URL" -o plugins/GrimAC.jar
+          if [ ! -s plugins/GrimAC.jar ]; then curl -fL --retry 3 "$GRIM_URL" -o plugins/GrimAC.jar; else echo "Reusing cached GrimAC JAR."; fi
 
           for jar in plugins/AuthMe-6.0.1-Paper.jar plugins/Multiverse-Core-5.8.2.jar plugins/Multiverse-Inventories-5.3.2.jar plugins/VoidWorldGenerator-1.3.11.jar plugins/GrimAC.jar; do
             test -s "$jar"
@@ -186,7 +172,7 @@ jobs:
             exit 1
           fi
           mkdir -p plugins/voicechat
-          curl -fL --retry 3 "$SVC_URL" -o plugins/SimpleVoiceChat-Paper.jar
+          if [ ! -s plugins/SimpleVoiceChat-Paper.jar ]; then curl -fL --retry 3 "$SVC_URL" -o plugins/SimpleVoiceChat-Paper.jar; else echo "Reusing cached Simple Voice Chat JAR."; fi
           test -s plugins/SimpleVoiceChat-Paper.jar
           jar tf plugins/SimpleVoiceChat-Paper.jar | grep -q "plugin.yml"
           echo "Installed Simple Voice Chat Paper plugin."
