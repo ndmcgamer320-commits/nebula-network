@@ -12,6 +12,7 @@ depend:
   - VoidWorldGenerator
 softdepend:
   - LibsDisguises
+  - GrimAC
 commands:
   spawn:
     description: Return to the Nebula lobby.
@@ -47,6 +48,9 @@ commands:
     description: Challenge players, queue, practice the bot or edit your kit.
     usage: /duel [queue|bot|edit|leave]
 
+  nbanti:
+    description: Manage GrimAC exemptions for online players.
+    usage: /nbanti <disable|enable> <player>
   arenareset:
     description: Regenerate the BedWars and Duel maps.
     usage: /arenareset [bedwars|duel|all]
