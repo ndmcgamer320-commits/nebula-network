@@ -44,10 +44,12 @@ import org.bukkit.Particle;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.permissions.PermissionAttachment;
 
 public final class NebulaCore extends JavaPlugin implements Listener {
     private Location lobby;
     private final Map<UUID, Boolean> playersHidden = new HashMap<>();
+    private final Map<UUID, PermissionAttachment> grimExemptionAttachments = new HashMap<>();
     private final Random random = new Random();
     private NebulaGames games;
     private NebulaHud hud;
@@ -200,6 +202,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     @EventHandler public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
         e.setJoinMessage(null);
+        applySavedGrimExemption(player);
         waitForAuthentication(player);
     }
 
@@ -577,6 +580,63 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         go(player, worldName);
     }
 
+    private void applySavedGrimExemption(Player player) {
+        if (!getConfig().getStringList("grim-exemptions").contains(player.getUniqueId().toString())) return;
+        if (grimExemptionAttachments.containsKey(player.getUniqueId())) return;
+        PermissionAttachment attachment = player.addAttachment(this);
+        attachment.setPermission("grim.exempt", true);
+        grimExemptionAttachments.put(player.getUniqueId(), attachment);
+    }
+
+    private void setGrimExemption(Player target, boolean disabled) {
+        List<String> exempted = new java.util.ArrayList<>(getConfig().getStringList("grim-exemptions"));
+        String uuid = target.getUniqueId().toString();
+        if (disabled) {
+            if (!exempted.contains(uuid)) exempted.add(uuid);
+            PermissionAttachment attachment = grimExemptionAttachments.get(target.getUniqueId());
+            if (attachment == null) {
+                attachment = target.addAttachment(this);
+                grimExemptionAttachments.put(target.getUniqueId(), attachment);
+            }
+            attachment.setPermission("grim.exempt", true);
+        } else {
+            exempted.remove(uuid);
+            PermissionAttachment attachment = grimExemptionAttachments.remove(target.getUniqueId());
+            if (attachment != null) target.removeAttachment(attachment);
+        }
+        getConfig().set("grim-exemptions", exempted);
+        saveConfig();
+    }
+
+    private boolean handleNbAntiCommand(CommandSender sender, String[] args) {
+        if (!hasNetworkAdmin(sender)) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "You need ADMIN or OWNER permission.");
+            return true;
+        }
+        if (args.length != 2 || !(args[0].equalsIgnoreCase("disable") || args[0].equalsIgnoreCase("enable"))) {
+            sender.sendMessage(PREFIX + "Usage: /nbanti <disable|enable> <online-player>");
+            return true;
+        }
+        Player target = Bukkit.getPlayerExact(args[1]);
+        if (target == null) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "That player must be online.");
+            return true;
+        }
+        boolean disabled = args[0].equalsIgnoreCase("disable");
+        setGrimExemption(target, disabled);
+        sender.sendMessage(PREFIX + (disabled
+                ? ChatColor.GREEN + "GrimAC exemption enabled for " + target.getName() + "."
+                : ChatColor.GREEN + "GrimAC exemption removed for " + target.getName() + "."));
+        target.sendMessage(PREFIX + (disabled
+                ? ChatColor.YELLOW + "GrimAC exemption has been enabled for your account."
+                : ChatColor.GREEN + "GrimAC checks are enabled for your account again."));
+        if (disabled) {
+            target.sendMessage(PREFIX + ChatColor.GRAY + "If GrimAC still checks you, reconnect once so it refreshes your exemption.");
+        }
+        getLogger().info(sender.getName() + (disabled ? " exempted " : " removed Grim exemption from ") + target.getName());
+        return true;
+    }
+
     private boolean hasNetworkAdmin(CommandSender sender) {
         return sender.hasPermission("nebulacore.admin") || (hud != null && hud.isAdminRank(sender));
     }
@@ -706,6 +766,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
         if (java.util.Set.of("msg", "reply").contains(commandName)) return handlePrivateMessage(sender, commandName, args);
+        if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
         if (java.util.Set.of("stats", "leaderboard", "sus", "profile").contains(commandName)) {
             return networkFeatures.handleCommand(sender, command.getName(), args);
         }
