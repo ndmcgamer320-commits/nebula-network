@@ -393,7 +393,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onPlace(BlockPlaceEvent e) {
-        if (inLobby(e.getBlock().getLocation()) && !e.getPlayer().hasPermission("nebulacore.admin")) {
+        if (inLobby(e.getBlock().getLocation()) && !hasNetworkAdmin(e.getPlayer())) {
             e.setCancelled(true);
             e.getPlayer().sendMessage(PREFIX + "The lobby is protected.");
         }
@@ -421,7 +421,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             return;
         }
         if (inLobby(e.getPlayer().getLocation()) && e.getClickedBlock() != null
-                && !e.getPlayer().hasPermission("nebulacore.admin")) e.setCancelled(true);
+                && !hasNetworkAdmin(e.getPlayer())) e.setCancelled(true);
     }
 
     private ItemStack item(Material material, String name, List<String> lore) {
