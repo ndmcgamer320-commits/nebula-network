@@ -25,6 +25,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
+            paper.jar
             world/
             world_nether/
             world_the_end/
@@ -37,6 +38,7 @@ jobs:
             pillars_2/
             duel_arena/
             mob_hunt/
+            mob_hunt_practice/
             plugins/
             ops.json
             usercache.json
@@ -72,16 +74,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y jq unzip
           USER_AGENT="NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)"
-          BUILDS=$(curl -fsSL -H "User-Agent: $USER_AGENT" -H "Accept: application/json" https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds)
-          PAPER_URL=$(echo "$BUILDS" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // "null"')
-          if [ "$PAPER_URL" = "null" ] || [ -z "$PAPER_URL" ]; then
-            echo "::error::No stable Paper build is available for Minecraft 1.21.11."
-            echo "$BUILDS" | jq .
-            exit 1
+          if [ -s paper.jar ]; then
+            echo "Reusing cached Paper 1.21.11 server JAR; no download needed."
+          else
+            BUILDS=$(curl -fsSL -H "User-Agent: $USER_AGENT" -H "Accept: application/json" https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds)
+            PAPER_URL=$(echo "$BUILDS" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // "null"')
+            if [ "$PAPER_URL" = "null" ] || [ -z "$PAPER_URL" ]; then
+              echo "::error::No stable Paper build is available for Minecraft 1.21.11."
+              echo "$BUILDS" | jq .
+              exit 1
+            fi
+            curl -fL --retry 3 -H "User-Agent: $USER_AGENT" "$PAPER_URL" -o paper.jar
+            echo "Downloaded Paper 1.21.11 from the official PaperMC downloads service."
           fi
-          curl -fL -H "User-Agent: $USER_AGENT" "$PAPER_URL" -o paper.jar
           test -s paper.jar
-          echo "Downloaded Paper 1.21.11 from the official PaperMC downloads service."
 
       - name: Compile NebulaCore
         run: |
