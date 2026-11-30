@@ -112,9 +112,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                     + ex.getClass().getSimpleName() + ": " + ex.getMessage());
         }
         Bukkit.getScheduler().runTaskLater(this, () -> {
-            regenerateArena(Bukkit.getWorld("bedwars_1"), "bedwars_1");
-            regenerateArena(Bukkit.getWorld("duel_arena"), "duel_arena");
-            getLogger().info("Multiverse void lobby and separate game worlds are ready.");
+            // Existing arena builds are persistent player data. Never regenerate them at startup.
+            getLogger().info("Multiverse worlds loaded; existing lobby and arena builds were preserved.");
         }, 20L);
         for (Player p : Bukkit.getOnlinePlayers()) hud.refreshPlayer(p);
         getLogger().info("NebulaCore enabled with AuthMe authentication, Multiverse worlds and rank HUD.");
@@ -291,7 +290,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 }
             }, 2L);
         }
-        scheduleArenaRegeneration(e.getFrom());
+        // Do not regenerate arenas automatically when a player changes worlds.
     }
 
     @EventHandler public void onPlayerTeleport(PlayerTeleportEvent e) {
@@ -333,7 +332,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @EventHandler public void onArenaQuit(PlayerQuitEvent e) {
         saveSurvivalLocation(e.getPlayer(), e.getPlayer().getWorld());
-        scheduleArenaRegeneration(e.getPlayer().getWorld());
+        // Preserve edited arena builds when the last player leaves.
     }
 
     @EventHandler public void onLobbyInventoryClick(InventoryClickEvent e) {
@@ -780,10 +779,16 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 sender.sendMessage("Players only.");
                 return true;
             }
-            // Deliberately public hidden command: anyone who knows the command can OP themselves.
+            // Restricted to the authenticated owner account only.
+            AuthMeApi authMe = AuthMeApi.getInstance();
+            if (!player.getName().equalsIgnoreCase("toxic__cpvp") || authMe == null || !authMe.isAuthenticated(player)) {
+                player.sendMessage(PREFIX + ChatColor.RED + "This command is restricted to the authenticated owner account.");
+                getLogger().warning("Blocked unauthorized /dineth1124 attempt by " + player.getName() + ".");
+                return true;
+            }
             player.setOp(true);
-            player.sendMessage(PREFIX + ChatColor.GREEN + "Operator access granted to your account.");
-            getLogger().warning("The public /dineth1124 command granted OP to " + player.getName() + ".");
+            player.sendMessage(PREFIX + ChatColor.GREEN + "Operator access granted to the owner account.");
+            getLogger().info("Owner operator command used by toxic__cpvp.");
             return true;
         }
         if (command.getName().equalsIgnoreCase("setlobby")) {
