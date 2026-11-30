@@ -236,6 +236,15 @@ public final class NebulaAdminTools implements Listener {
     }
 
     private void teleportWorld(Player player, String name) {
+        String requested = name.toLowerCase(Locale.ROOT);
+        name = switch (requested) {
+            case "survival" -> "survival_1";
+            case "survival2" -> "survival_2";
+            case "pvp", "duel" -> "duel_arena";
+            case "bedwars" -> "bedwars_1";
+            case "pillars", "lucky-pillars" -> "pillars_1";
+            default -> name;
+        };
         World world = Bukkit.getWorld(name);
         if (world == null) {
             player.sendMessage(PREFIX + "World not loaded. Loaded worlds: " + Bukkit.getWorlds().stream().map(World::getName).collect(Collectors.joining(", ")));
