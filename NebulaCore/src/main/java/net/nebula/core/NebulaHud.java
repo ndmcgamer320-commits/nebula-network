@@ -37,7 +37,9 @@ public final class NebulaHud implements Listener {
     }
 
     public void updateLobby(Location newLobby) {
+        if (newLobby == null || newLobby.getWorld() == null) return;
         this.lobby = newLobby.clone();
+        Bukkit.getScheduler().runTask(plugin, this::spawnLobbyNpcs);
     }
 
     public void refreshPlayer(Player player) {
