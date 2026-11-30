@@ -77,6 +77,9 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         }
 
         lobby = loadLobby();
+        // Align Minecraft's world spawn with the saved lobby coordinates.
+        // This changes spawn metadata only; it never rebuilds player-made blocks.
+        lobbyWorld.setSpawnLocation(lobby.getBlockX(), lobby.getBlockY(), lobby.getBlockZ());
         for (String name : List.of("survival_1", "survival_2", "bedwars_1", "bedwars_2",
                 "pillars_1", "pillars_2", "duel_arena")) {
             World world = Bukkit.getWorld(name);
@@ -789,9 +792,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             getConfig().set("lobby.x", lobby.getX()); getConfig().set("lobby.y", lobby.getY()); getConfig().set("lobby.z", lobby.getZ());
             getConfig().set("lobby.yaw", lobby.getYaw()); getConfig().set("lobby.pitch", lobby.getPitch());
             saveConfig();
+            lobby.getWorld().setSpawnLocation(lobby.getBlockX(), lobby.getBlockY(), lobby.getBlockZ());
             applyLobbyBorder();
             if (hud != null) hud.updateLobby(lobby);
-            p.sendMessage(PREFIX + "Lobby spawn saved. The lobby border and effects were updated.");
+            if (mobHunt != null) mobHunt.updateLobby(lobby);
+            p.sendMessage(PREFIX + "Lobby spawn saved as the world spawn. Existing builds were not changed.");
             return true;
         }
         if (command.getName().equalsIgnoreCase("spawn")) {
