@@ -147,7 +147,7 @@ public final class NebulaHud implements Listener {
             if (sender instanceof Player player) {
                 sender.sendMessage(PREFIX + "Your rank: " + rankColor(getRank(player)) + getRank(player));
             } else {
-                sender.sendMessage(PREFIX + "Usage: /rank <online-player> <OWNER|ADMIN|MVP|VIP|MEMBER>");
+                sender.sendMessage(PREFIX + "Usage: /rank <online-player> <OWNER|ADMIN|MVP|VIP|FRIENDS|MEMBER>");
             }
             return;
         }
