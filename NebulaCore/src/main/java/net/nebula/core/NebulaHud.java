@@ -363,14 +363,37 @@ public final class NebulaHud implements Listener {
             return;
         }
         var registry = CitizensAPI.getNPCRegistry();
-        for (NPC existing : new ArrayList<NPC>() {{ for (NPC npc : registry) add(npc); }}) {
-            if (existing.getName().startsWith("Nebula ")) existing.destroy();
-        }
         npcActions.clear();
-        createNpc("Nebula Survival", "Notch", lobby.clone().add(-6, 0, 4), "SURVIVAL");
-        createNpc("Nebula Leaderboard", "jeb_", lobby.clone().add(-2, 0, 4), "LEADERBOARD");
-        createNpc("Nebula Settings", "Alex", lobby.clone().add(2, 0, 4), "SETTINGS");
-        createNpc("Nebula Network", "Steve", lobby.clone().add(6, 0, 4), "MENU");
+
+        // Reuse Citizens' saved NPCs exactly where they were last stored.
+        // Never destroy/recreate an existing NPC during startup or lobby updates:
+        // doing so would move manually positioned NPCs back to default offsets.
+        Map<String, String> managedActions = Map.of(
+                "Nebula Survival", "SURVIVAL",
+                "Nebula Leaderboard", "LEADERBOARD",
+                "Nebula Settings", "SETTINGS",
+                "Nebula Network", "MENU"
+        );
+        java.util.Set<String> found = new java.util.HashSet<>();
+        for (NPC existing : registry) {
+            String action = managedActions.get(existing.getName());
+            if (action != null) {
+                npcActions.put(existing.getId(), action);
+                found.add(existing.getName());
+            }
+        }
+
+        // Create only genuinely missing managed NPCs. Existing NPC positions,
+        // skins, traits and IDs remain untouched.
+        if (!found.contains("Nebula Survival"))
+            createNpc("Nebula Survival", "Notch", lobby.clone().add(-6, 0, 4), "SURVIVAL");
+        if (!found.contains("Nebula Leaderboard"))
+            createNpc("Nebula Leaderboard", "jeb_", lobby.clone().add(-2, 0, 4), "LEADERBOARD");
+        if (!found.contains("Nebula Settings"))
+            createNpc("Nebula Settings", "Alex", lobby.clone().add(2, 0, 4), "SETTINGS");
+        if (!found.contains("Nebula Network"))
+            createNpc("Nebula Network", "Steve", lobby.clone().add(6, 0, 4), "MENU");
+
         refreshLeaderboardHologram();
     }
 
