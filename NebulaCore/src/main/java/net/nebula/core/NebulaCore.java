@@ -773,6 +773,71 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         return true;
     }
 
+    private boolean handleNbInspectCommand(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(PREFIX + "Players only.");
+            return true;
+        }
+        if (!hasNetworkAdmin(player)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "You need admin permission to inspect or remove entities.");
+            return true;
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("remove")) {
+            UUID id;
+            try {
+                id = UUID.fromString(args[1]);
+            } catch (IllegalArgumentException ex) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Invalid entity ID. Run /nbinspect again.");
+                return true;
+            }
+            Entity target = Bukkit.getEntity(id);
+            if (target == null || target instanceof Player || target.getWorld() != player.getWorld()
+                    || target.getLocation().distanceSquared(player.getLocation()) > 256.0) {
+                player.sendMessage(PREFIX + ChatColor.RED + "That entity is no longer nearby. Run /nbinspect again.");
+                return true;
+            }
+            net.citizensnpcs.api.npc.NPC npc = net.citizensnpcs.api.CitizensAPI.getNPCRegistry().getNPC(target);
+            if (npc != null) npc.destroy();
+            else target.remove();
+            player.sendMessage(PREFIX + ChatColor.GREEN + "Removed " + target.getType().name() + ".");
+            return true;
+        }
+        if (args.length != 0) {
+            player.sendMessage(PREFIX + "Usage: /nbinspect or /nbinspect remove <entity-id>");
+            return true;
+        }
+
+        List<Entity> nearby = player.getNearbyEntities(16.0, 10.0, 16.0).stream()
+                .filter(entity -> !(entity instanceof Player))
+                .sorted(java.util.Comparator.comparingDouble(entity -> entity.getLocation().distanceSquared(player.getLocation())))
+                .toList();
+        player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Nearby entities (16 blocks): "
+                + ChatColor.WHITE + nearby.size());
+        if (nearby.isEmpty()) {
+            player.sendMessage(PREFIX + ChatColor.GRAY + "Nothing found nearby.");
+            return true;
+        }
+        for (Entity entity : nearby) {
+            String customName = entity.getCustomName();
+            String label = entity.getType().name() + (customName == null ? "" : " (" + ChatColor.stripColor(customName) + ")");
+            String details = ChatColor.GRAY + "• " + ChatColor.WHITE + label
+                    + ChatColor.DARK_GRAY + " [" + String.format(java.util.Locale.ROOT, "%.1f, %.1f, %.1f",
+                    entity.getLocation().getX(), entity.getLocation().getY(), entity.getLocation().getZ()) + "] ";
+            net.md_5.bungee.api.chat.TextComponent line = new net.md_5.bungee.api.chat.TextComponent(details);
+            net.md_5.bungee.api.chat.TextComponent remove = new net.md_5.bungee.api.chat.TextComponent(
+                    ChatColor.RED + "[REMOVE]");
+            remove.setClickEvent(new net.md_5.bungee.api.chat.ClickEvent(
+                    net.md_5.bungee.api.chat.ClickEvent.Action.RUN_COMMAND, "/nbinspect remove " + entity.getUniqueId()));
+            remove.setHoverEvent(new net.md_5.bungee.api.chat.HoverEvent(
+                    net.md_5.bungee.api.chat.HoverEvent.Action.SHOW_TEXT,
+                    new net.md_5.bungee.api.chat.ComponentBuilder("Click to remove this nearby entity").create()));
+            line.addExtra(remove);
+            player.spigot().sendMessage(line);
+        }
+        player.sendMessage(PREFIX + ChatColor.GRAY + "Click [REMOVE] beside an entity. Players are never listed.");
+        return true;
+    }
+
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
         if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display").contains(commandName)) {
@@ -781,6 +846,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (worldManager != null && commandName.equals("world")) return worldManager.handleCommand(sender, command, args);
         if (java.util.Set.of("msg", "reply").contains(commandName)) return handlePrivateMessage(sender, commandName, args);
         if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
+        if (commandName.equals("nbinspect")) return handleNbInspectCommand(sender, args);
         if (java.util.Set.of("stats", "leaderboard", "sus", "profile").contains(commandName)) {
             return networkFeatures.handleCommand(sender, command.getName(), args);
         }
