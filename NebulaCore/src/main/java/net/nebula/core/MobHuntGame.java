@@ -640,6 +640,9 @@ public final class MobHuntGame implements Listener {
                 player.setAllowFlight(true);
                 player.setFlying(true);
                 player.setFlySpeed(mob.equals("GHAST") ? 0.05f : 0.07f);
+                if (mob.equals("BLAZE")) {
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
+                }
             }
             case "RABBIT", "FROG", "SLIME", "MAGMA_CUBE", "GOAT" -> {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ROUND_SECONDS * 20, 1, false, false, true));
@@ -649,7 +652,7 @@ public final class MobHuntGame implements Listener {
                     player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, ROUND_SECONDS * 20, 0, false, false, true));
             case "TURTLE", "AXOLOTL", "DOLPHIN" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, ROUND_SECONDS * 20, 0, false, false, true));
-            case "WITHER_SKELETON", "BLAZE", "STRIDER" ->
+            case "WITHER_SKELETON", "STRIDER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
             default -> { }
         }
