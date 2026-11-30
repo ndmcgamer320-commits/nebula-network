@@ -82,6 +82,13 @@ public final class NebulaHud implements Listener {
     private void applySpawnEffects(Player player) {
         player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 240, 1, true, false, true));
         player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 240, 0, true, false, true));
+        player.spawnParticle(Particle.END_ROD, player.getLocation().clone().add(0, 1.0, 0), 8, 0.35, 0.45, 0.35, 0.01);
+    }
+
+    @EventHandler
+    public void onChat(org.bukkit.event.player.AsyncPlayerChatEvent event) {
+        String rank = getRank(event.getPlayer());
+        event.setFormat(rankPrefix(rank) + "%1$s" + ChatColor.DARK_GRAY + " » " + ChatColor.WHITE + "%2$s");
     }
 
     @EventHandler
@@ -158,8 +165,8 @@ public final class NebulaHud implements Listener {
             return;
         }
         String rank = normalizeRank(args[1]);
-        if (!Set.of("OWNER", "ADMIN", "MVP", "VIP", "MEMBER").contains(rank)) {
-            sender.sendMessage(PREFIX + "Ranks: OWNER, ADMIN, MVP, VIP, MEMBER.");
+        if (!Set.of("OWNER", "ADMIN", "MVP", "VIP", "FRIENDS", "MEMBER").contains(rank)) {
+            sender.sendMessage(PREFIX + "Ranks: OWNER, ADMIN, MVP, VIP, FRIENDS, MEMBER.");
             return;
         }
         plugin.getConfig().set("ranks." + target.getUniqueId(), rank);
@@ -181,6 +188,7 @@ public final class NebulaHud implements Listener {
             case "ADMIN" -> ChatColor.RED.toString();
             case "MVP" -> ChatColor.LIGHT_PURPLE.toString();
             case "VIP" -> ChatColor.AQUA.toString();
+            case "FRIENDS" -> ChatColor.GREEN.toString();
             default -> ChatColor.GRAY.toString();
         };
     }
@@ -191,6 +199,7 @@ public final class NebulaHud implements Listener {
             case "ADMIN" -> ChatColor.RED + "[ADMIN] ";
             case "MVP" -> ChatColor.LIGHT_PURPLE + "[MVP] ";
             case "VIP" -> ChatColor.AQUA + "[VIP] ";
+            case "FRIENDS" -> ChatColor.GREEN + "[FRIENDS] ";
             default -> ChatColor.GRAY + "[MEMBER] ";
         };
     }
