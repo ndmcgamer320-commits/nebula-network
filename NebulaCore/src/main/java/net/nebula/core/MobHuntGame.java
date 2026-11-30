@@ -1552,8 +1552,10 @@ public final class MobHuntGame implements Listener {
     }
 
     private void spawnLobbyNpc() {
-        for (Entity entity : lobby.getWorld().getEntities()) {
-            if (entity.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) entity.remove();
+        for (World loadedWorld : Bukkit.getWorlds()) {
+            for (Entity entity : loadedWorld.getEntities()) {
+                if (entity.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) entity.remove();
+            }
         }
         Location spot = lobby.clone().add(8, 0, 0);
         Villager npc = (Villager) lobby.getWorld().spawnEntity(spot, EntityType.VILLAGER);
