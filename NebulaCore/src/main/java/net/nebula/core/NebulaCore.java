@@ -791,12 +791,16 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 return true;
             }
             Entity target = Bukkit.getEntity(id);
-            if (target == null || target instanceof Player || target.getWorld() != player.getWorld()
+            if (target == null || target.getWorld() != player.getWorld()
                     || target.getLocation().distanceSquared(player.getLocation()) > 256.0) {
                 player.sendMessage(PREFIX + ChatColor.RED + "That entity is no longer nearby. Run /nbinspect again.");
                 return true;
             }
             net.citizensnpcs.api.npc.NPC npc = net.citizensnpcs.api.CitizensAPI.getNPCRegistry().getNPC(target);
+            if (target instanceof Player && npc == null) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Real players cannot be removed.");
+                return true;
+            }
             if (npc != null) npc.destroy();
             else target.remove();
             player.sendMessage(PREFIX + ChatColor.GREEN + "Removed " + target.getType().name() + ".");
@@ -808,7 +812,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         }
 
         List<Entity> nearby = player.getNearbyEntities(16.0, 10.0, 16.0).stream()
-                .filter(entity -> !(entity instanceof Player))
+                .filter(entity -> !(entity instanceof Player)
+                        || net.citizensnpcs.api.CitizensAPI.getNPCRegistry().getNPC(entity) != null)
                 .sorted(java.util.Comparator.comparingDouble(entity -> entity.getLocation().distanceSquared(player.getLocation())))
                 .toList();
         player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Nearby entities (16 blocks): "
