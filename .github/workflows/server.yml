@@ -206,6 +206,26 @@ jobs:
             echo "Simple Voice Chat configured to advertise the supplied Playit UDP endpoint."
           fi
 
+
+      - name: Install WorldEdit for Paper 1.21.11
+        run: |
+          set -euo pipefail
+          mkdir -p plugins
+          if [ -s plugins/WorldEdit.jar ]; then
+            echo "Reusing cached WorldEdit JAR; no download needed."
+          else
+            WE_VERSIONS=$(curl -fsSL --retry 3 -G --data-urlencode 'game_versions=["1.21.11"]' --data-urlencode 'loaders=["paper"]' https://api.modrinth.com/v2/project/worldedit/version)
+            WE_URL=$(echo "$WE_VERSIONS" | jq -r 'first(.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url) // "null"')
+            if [ "$WE_URL" = "null" ] || [ -z "$WE_URL" ]; then
+              echo "::error::Could not find a stable WorldEdit build for Paper 1.21.11."
+              exit 1
+            fi
+            curl -fL --retry 3 "$WE_URL" -o plugins/WorldEdit.jar
+          fi
+          test -s plugins/WorldEdit.jar
+          jar tf plugins/WorldEdit.jar | grep -q "plugin.yml"
+          echo "WorldEdit is installed and cached for future sessions."
+
       - name: Start Playit tunnel
         env:
           SECRET_KEY: ${{ secrets.PLAYIT_SECRET }}
