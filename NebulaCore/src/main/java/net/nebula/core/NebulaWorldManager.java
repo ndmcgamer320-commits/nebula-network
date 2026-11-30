@@ -231,7 +231,8 @@ public final class NebulaWorldManager implements Listener {
                     else sender.sendMessage(PREFIX + ChatColor.GREEN + "Imported and loaded world " + worldName + ". Use /adminworlds " + worldName + " to visit it.");
                 });
             } catch (Exception ex) {
-                sender.sendMessage(PREFIX + ChatColor.RED + "World import failed: " + ex.getMessage());
+                String error = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+                Bukkit.getScheduler().runTask(plugin, () -> sender.sendMessage(PREFIX + ChatColor.RED + "World import failed: " + error));
             } finally {
                 if (temp != null) {
                     try (var paths = Files.walk(temp)) {
@@ -255,7 +256,7 @@ public final class NebulaWorldManager implements Listener {
                 String location = connection.getHeaderField("Location");
                 connection.disconnect();
                 if (location == null) throw new IOException("Download redirect had no target.");
-                URI next = current.toURI().resolve(location);
+                URI next = URI.create(current.toString()).resolve(location);
                 if (!"https".equalsIgnoreCase(next.getScheme()) || next.getHost() == null || !allowedHost(next.getHost())) {
                     throw new IOException("Redirect target is not on an approved download host.");
                 }
