@@ -34,6 +34,7 @@ public final class NebulaAdminTools implements Listener {
     private final NamespacedKey displayKey;
     private final NamespacedKey displayTypeKey;
     private final Set<UUID> arenaEditors = new HashSet<>();
+    private final Set<UUID> lobbyFlyGranted = new HashSet<>();
 
     public NebulaAdminTools(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -306,7 +307,7 @@ public final class NebulaAdminTools implements Listener {
         display.setBillboard(Display.Billboard.CENTER);
         display.setSeeThrough(true);
         display.setShadowed(true);
-        display.setBackgroundColor(Color.fromARGB(150, 24, 8, 40));
+        display.setBackgroundColor(Color.fromRGB(24, 8, 40));
         display.setPersistent(true);
         display.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1);
         display.getPersistentDataContainer().set(displayTypeKey, PersistentDataType.STRING, type);
@@ -325,7 +326,7 @@ public final class NebulaAdminTools implements Listener {
             switch (event.getRawSlot()) {
                 case 10 -> openPlayerList(player);
                 case 12 -> openWorldMenu(player);
-                case 14 -> handleCommand(player, Bukkit.getPluginCommand("arena"), new String[]{"edit"});
+                case 14 -> player.performCommand("arena edit");
                 case 16 -> openPillarsMenu(player);
                 case 28 -> createDisplay(player, "leaderboard");
                 case 30 -> createDisplay(player, "elo");
@@ -368,9 +369,12 @@ public final class NebulaAdminTools implements Listener {
         String rank = plugin.getConfig().getString("ranks." + player.getUniqueId(), "MEMBER");
         boolean admin = rank.equalsIgnoreCase("OWNER") || rank.equalsIgnoreCase("ADMIN") || player.hasPermission("nebulacore.admin");
         if (admin && player.getWorld().getName().equals(lobbyWorld)) {
-            player.setAllowFlight(true);
-            player.sendMessage(PREFIX + ChatColor.AQUA + "Lobby flight enabled.");
-        } else if (arenaEditors.remove(player.getUniqueId())) {
+            if (!player.getAllowFlight()) {
+                player.setAllowFlight(true);
+                lobbyFlyGranted.add(player.getUniqueId());
+                player.sendMessage(PREFIX + ChatColor.AQUA + "Lobby flight enabled.");
+            }
+        } else if (lobbyFlyGranted.remove(player.getUniqueId()) || arenaEditors.remove(player.getUniqueId())) {
             player.setFlying(false);
             player.setAllowFlight(false);
         }
