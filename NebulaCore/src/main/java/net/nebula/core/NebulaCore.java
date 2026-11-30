@@ -55,6 +55,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     private NebulaHud hud;
     private NebulaNetworkFeatures networkFeatures;
     private MobHuntGame mobHunt;
+    private NebulaAdminTools adminTools;
     private final Map<UUID, UUID> lastMessaged = new HashMap<>();
     private File lastSurvivalFile;
     private YamlConfiguration lastSurvival;
@@ -101,6 +102,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         hud.enable();
         networkFeatures = new NebulaNetworkFeatures(this);
         networkFeatures.enable();
+        adminTools = new NebulaAdminTools(this);
+        adminTools.enable();
         // Mob Hunt is optional: a disguise dependency failure must never disable
         // the lobby, HUD, menus, or the rest of the network.
         try {
@@ -769,6 +772,9 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
+        if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display").contains(commandName)) {
+            return adminTools.handleCommand(sender, command, args);
+        }
         if (java.util.Set.of("msg", "reply").contains(commandName)) return handlePrivateMessage(sender, commandName, args);
         if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
         if (java.util.Set.of("stats", "leaderboard", "sus", "profile").contains(commandName)) {
