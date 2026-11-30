@@ -111,120 +111,39 @@ jobs:
           mkdir -p plugins
           cp NebulaCore/target/NebulaCore-1.0.0.jar plugins/
 
-      - name: Install Citizens NPC plugin
-        run: |
-          CITIZENS_URL="https://ci.citizensnpcs.co/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar"
-          if [ ! -s plugins/Citizens-2.0.41.jar ]; then curl -fL --retry 3 "$CITIZENS_URL" -o plugins/Citizens-2.0.41.jar; else echo "Reusing cached Citizens JAR."; fi
-          test -s plugins/Citizens-2.0.41.jar
-          jar tf plugins/Citizens-2.0.41.jar | grep -q "plugin.yml"
-          echo "Citizens installed for player-model lobby NPCs."
-
-      - name: Install player disguise dependencies
+      - name: Verify cached plugins are present (no automatic downloads)
         run: |
           set -euo pipefail
-          mkdir -p plugins
-          # Keep existing plugin files and data; only fetch missing compatible JARs.
-          if [ ! -s plugins/LibsDisguises-26.11.10.jar ]; then curl -fL --retry 3 "https://github.com/libraryaddict/LibsDisguises/releases/download/v26.11.10/LibsDisguises-26.11.10-Github.jar" -o plugins/LibsDisguises-26.11.10.jar; else echo "Reusing cached LibsDisguises JAR."; fi
-
-          # LibsDisguises 26.11.10 requires the newer PacketEvents API.
-          if [ ! -s plugins/packetevents-2.14.0.jar ]; then curl -fL --retry 3 "https://cdn.modrinth.com/data/HYKaKraK/versions/m78nFxYg/packetevents-spigot-2.14.0.jar" -o plugins/packetevents-2.14.0.jar; else echo "Reusing cached PacketEvents JAR."; fi
-
-          for jar in plugins/LibsDisguises-26.11.10.jar plugins/packetevents-2.14.0.jar; do
-            test -s "$jar"
-            jar tf "$jar" | grep -q "plugin.yml"
-            echo "Verified $jar"
-          done
-
-      - name: Install authentication, world management and anti-cheat plugins
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          if [ ! -s plugins/AuthMe-6.0.1-Paper.jar ]; then curl -fL --retry 3 "https://cdn.modrinth.com/data/9js4IEHC/versions/fPuH4uYs/AuthMe-6.0.1-Paper.jar" -o plugins/AuthMe-6.0.1-Paper.jar; else echo "Reusing cached AuthMe JAR."; fi
-
-          if [ ! -s plugins/Multiverse-Core-5.8.2.jar ]; then curl -fL --retry 3 "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-Core/versions/5.8.2/PAPER/multiverse-core-5.8.2.jar" -o plugins/Multiverse-Core-5.8.2.jar; else echo "Reusing cached Multiverse-Core JAR."; fi
-
-          if [ ! -s plugins/Multiverse-Inventories-5.3.2.jar ]; then curl -fL --retry 3 "https://hangarcdn.papermc.io/plugins/Multiverse/Multiverse-Inventories/versions/5.3.2/PAPER/multiverse-inventories-5.3.2.jar" -o plugins/Multiverse-Inventories-5.3.2.jar; else echo "Reusing cached Multiverse-Inventories JAR."; fi
-
-          if [ ! -s plugins/VoidWorldGenerator-1.3.11.jar ]; then
-            VWG_RELEASE=$(curl -fsSL --retry 3 --retry-all-errors -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" -H "User-Agent: NebulaNetwork-CI" https://api.github.com/repos/HydrolienF/VoidWorldGenerator/releases/tags/1.3.11)
-            VWG_URL=$(echo "$VWG_RELEASE" | jq -r '[.assets[] | select(.name | endswith(".jar")) | .browser_download_url][0] // "null"')
-            if [ "$VWG_URL" = "null" ]; then echo "::error::Could not locate the VoidWorldGenerator 1.3.11 release JAR."; exit 1; fi
-            curl -fL --retry 3 "$VWG_URL" -o plugins/VoidWorldGenerator-1.3.11.jar
-          else
-            echo "Reusing cached VoidWorldGenerator JAR."
-          fi
-
-          if [ ! -s plugins/GrimAC.jar ]; then
-            GRIM_VERSIONS=$(curl -fsSL -G --data-urlencode 'game_versions=["1.21.11"]' --data-urlencode 'loaders=["paper"]' https://api.modrinth.com/v2/project/grimac/version)
-            GRIM_URL=$(echo "$GRIM_VERSIONS" | jq -r 'first(.[] | select((.game_versions | index("1.21.11")) and (.loaders | index("paper"))) | .files[] | select(.primary == true) | .url) // "null"')
-            if [ "$GRIM_URL" = "null" ]; then echo "::error::Could not find a GrimAC build for Paper 1.21.11."; exit 1; fi
-            curl -fL --retry 3 "$GRIM_URL" -o plugins/GrimAC.jar
-          else
-            echo "Reusing cached GrimAC JAR."
-          fi
-
-          for jar in plugins/AuthMe-6.0.1-Paper.jar plugins/Multiverse-Core-5.8.2.jar plugins/Multiverse-Inventories-5.3.2.jar plugins/VoidWorldGenerator-1.3.11.jar plugins/GrimAC.jar; do
-            test -s "$jar"
-            jar tf "$jar" | grep -q "plugin.yml"
-            echo "Verified $jar"
-          done
-          echo "AuthMe, Multiverse, VoidWorldGenerator and GrimAC are installed."
-
-      - name: Install Simple Voice Chat for Paper
-        env:
-          VOICE_HOST: ${{ vars.VOICE_HOST || 'stallion-frontpage.tun.ply.gg:15458' }}
-        run: |
-          set -euo pipefail
-          mkdir -p plugins/voicechat
-          if [ ! -s plugins/SimpleVoiceChat-Paper.jar ]; then
-            SVC_VERSIONS=$(curl -fsSL -G --data-urlencode 'game_versions=["1.21.11"]' --data-urlencode 'loaders=["paper"]' https://api.modrinth.com/v2/project/simple-voice-chat/version)
-            SVC_URL=$(echo "$SVC_VERSIONS" | jq -r 'first(.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url) // "null"')
-            if [ "$SVC_URL" = "null" ] || [ -z "$SVC_URL" ]; then echo "::error::Could not find a stable Simple Voice Chat Paper build compatible with Minecraft 1.21.11."; exit 1; fi
-            curl -fL --retry 3 "$SVC_URL" -o plugins/SimpleVoiceChat-Paper.jar
-          else
-            echo "Reusing cached Simple Voice Chat JAR."
-          fi
-          test -s plugins/SimpleVoiceChat-Paper.jar
-          jar tf plugins/SimpleVoiceChat-Paper.jar | grep -q "plugin.yml"
-          echo "Installed Simple Voice Chat Paper plugin."
-
-          cat > plugins/voicechat/voicechat-server.properties <<EOF
-          port=24454
-          bind_address=
-          voice_host=$VOICE_HOST
-          allow_recording=false
-          max_voice_distance=48.0
-          whisper_distance=24.0
-          force_voice_chat=false
-          EOF
-
-          if [ -z "$VOICE_HOST" ]; then
-            echo "::warning::GitHub Actions variable VOICE_HOST is empty. Create the Playit Simple Voice Chat UDP tunnel and set VOICE_HOST to its public host:port before expecting voice chat to connect."
-          else
-            echo "Simple Voice Chat configured to advertise the supplied Playit UDP endpoint."
-          fi
-
-
-      - name: Install WorldEdit for Paper 1.21.11
-        run: |
-          set -euo pipefail
-          mkdir -p plugins
-          if [ -s plugins/WorldEdit.jar ]; then
-            echo "Reusing cached WorldEdit JAR; no download needed."
-          else
-            WE_VERSIONS=$(curl -fsSL --retry 3 -G --data-urlencode 'game_versions=["1.21.11"]' --data-urlencode 'loaders=["paper"]' https://api.modrinth.com/v2/project/worldedit/version)
-            WE_URL=$(echo "$WE_VERSIONS" | jq -r 'first(.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url) // "null"')
-            if [ "$WE_URL" = "null" ] || [ -z "$WE_URL" ]; then
-              echo "::error::Could not find a stable WorldEdit build for Paper 1.21.11."
-              exit 1
+          required_plugins=(
+            "plugins/Citizens-2.0.41.jar"
+            "plugins/LibsDisguises-26.11.10.jar"
+            "plugins/packetevents-2.14.0.jar"
+            "plugins/AuthMe-6.0.1-Paper.jar"
+            "plugins/Multiverse-Core-5.8.2.jar"
+            "plugins/Multiverse-Inventories-5.3.2.jar"
+            "plugins/VoidWorldGenerator-1.3.11.jar"
+            "plugins/GrimAC.jar"
+            "plugins/SimpleVoiceChat-Paper.jar"
+            "plugins/WorldEdit.jar"
+          )
+          missing=0
+          for jar in "${required_plugins[@]}"; do
+            if [ ! -s "$jar" ]; then
+              echo "::error::Required plugin JAR is missing: $jar"
+              missing=1
+            else
+              echo "Found cached plugin: $jar"
             fi
-            curl -fL --retry 3 "$WE_URL" -o plugins/WorldEdit.jar
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::At least one cached plugin is missing. Server startup stopped to avoid launching with an incomplete plugin set. No plugin downloads were attempted."
+            exit 1
           fi
-          test -s plugins/WorldEdit.jar
-          jar tf plugins/WorldEdit.jar | grep -q "plugin.yml"
-          echo "WorldEdit is installed and cached for future sessions."
+          mkdir -p plugins/voicechat
+          if [ ! -s plugins/voicechat/voicechat-server.properties ]; then
+            echo "::error::Cached Simple Voice Chat configuration is missing. Restore it before starting."
+            exit 1
+          fi
 
       - name: Start Playit tunnel
         env:
