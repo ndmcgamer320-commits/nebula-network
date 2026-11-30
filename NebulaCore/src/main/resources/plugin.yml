@@ -51,6 +51,24 @@ commands:
   nbanti:
     description: Manage GrimAC exemptions for online players.
     usage: /nbanti <disable|enable> <player>
+  adminmenu:
+    description: Open the Nebula administration menu.
+    usage: /adminmenu edit
+  player:
+    description: Open the staff player editor.
+    usage: /player edit [player]
+  adminworlds:
+    description: Browse or switch loaded server worlds.
+    usage: /adminworlds [world]
+  arena:
+    description: Enter safe creative arena edit mode.
+    usage: /arena edit [world|off]
+  pillars:
+    description: Configure Lucky Pillars interval and eight spawn locations.
+    usage: /pillars [menu|interval <seconds>|setspawn <1-8>|info]
+  display:
+    description: Place a leaderboard, ELO or rank hologram.
+    usage: /display <leaderboard|elo|rank>
   arenareset:
     description: Regenerate the BedWars and Duel maps.
     usage: /arenareset [bedwars|duel|all]
