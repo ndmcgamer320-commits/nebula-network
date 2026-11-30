@@ -95,7 +95,7 @@ public final class MobHuntGame implements Listener {
     private static final int HUNTER_LIVES = 3;
     private static final int MOB_PICK_SECONDS = 10;
     private static final int CAMP_LOW_LIMIT = 5;
-    private static final int CAMP_HIGH_LIMIT = 12;
+    private static final int CAMP_HIGH_LIMIT = 20;
     private static final String MOB_PICK_TITLE = ChatColor.DARK_GREEN + "Choose Your Mob";
     private static final String MOB_SEARCH_TITLE = ChatColor.DARK_AQUA + "Mob Search";
     private static final String ABILITY_TITLE = ChatColor.DARK_PURPLE + "Mob Ability Cooldowns";
@@ -123,7 +123,7 @@ public final class MobHuntGame implements Listener {
     );
 
     private final JavaPlugin plugin;
-    private final Location lobby;
+    private Location lobby;
     private final NamespacedKey npcKey;
     private final Random random = new Random();
     private final LinkedHashSet<UUID> queue = new LinkedHashSet<>();
@@ -177,6 +177,13 @@ public final class MobHuntGame implements Listener {
         spawnLobbyNpc();
         ready = true;
         plugin.getLogger().info("Mob Hunt is ready. Village arena: " + WORLD_NAME);
+    }
+
+    /** Update the lobby anchor and recreate this mode's NPC at the new saved spawn. */
+    public void updateLobby(Location newLobby) {
+        if (newLobby == null || newLobby.getWorld() == null) return;
+        this.lobby = newLobby.clone();
+        if (ready) spawnLobbyNpc();
     }
 
     public void openMenu(Player player) {
@@ -629,7 +636,7 @@ public final class MobHuntGame implements Listener {
         player.setFlying(false);
         player.setFlySpeed(0.1f);
         switch (mob) {
-            case "BEE", "BAT", "GHAST", "PHANTOM", "ALLAY", "PARROT" -> {
+            case "BEE", "BAT", "GHAST", "PHANTOM", "ALLAY", "PARROT", "BLAZE" -> {
                 player.setAllowFlight(true);
                 player.setFlying(true);
                 player.setFlySpeed(mob.equals("GHAST") ? 0.05f : 0.07f);
@@ -651,6 +658,7 @@ public final class MobHuntGame implements Listener {
     private void assignMob(Match active, Player player, String mob) {
         active.mobPickPending.remove(player.getUniqueId());
         active.mobForms.put(player.getUniqueId(), mob);
+        active.hiderHits.remove(player.getUniqueId());
         applyDisguise(player, mob);
         applyMobAbility(player, mob);
         player.sendTitle(ChatColor.GREEN + "MOB SELECTED", ChatColor.GRAY + pretty(mob), 3, 30, 8);
@@ -758,12 +766,14 @@ public final class MobHuntGame implements Listener {
         for (UUID id : new ArrayList<>(active.aliveHiders)) {
             Player hider = Bukkit.getPlayer(id);
             if (hider == null || !hider.isOnline() || !hider.getWorld().equals(world)) continue;
-            if (hider.getLocation().getY() < arenaBaseY - CAMP_LOW_LIMIT) {
+            // Compare with the terrain directly below this player, not the village centre.
+            int localGroundY = world.getHighestBlockYAt(hider.getLocation().getBlockX(), hider.getLocation().getBlockZ());
+            if (hider.getLocation().getY() < localGroundY - CAMP_LOW_LIMIT) {
                 Location safe = hider.getLocation().clone();
-                safe.setY(world.getHighestBlockYAt(safe.getBlockX(), safe.getBlockZ()) + 1.0);
+                safe.setY(localGroundY + 1.0);
                 hider.teleport(safe);
                 hider.sendMessage(PREFIX + ChatColor.RED + "Anti-camping: underground hiding is disabled.");
-            } else if (hider.getLocation().getY() > arenaBaseY + CAMP_HIGH_LIMIT && hunter != null) {
+            } else if (hider.getLocation().getY() > localGroundY + CAMP_HIGH_LIMIT && hunter != null) {
                 ItemStack bow = named(Material.BOW, ChatColor.GOLD + "Anti-Camp Flame Bow", "Power III • Flame", "Granted while a hider stays above the village.");
                 bow.addEnchantment(Enchantment.POWER, 3);
                 bow.addEnchantment(Enchantment.FLAME, 1);
@@ -1381,6 +1391,16 @@ public final class MobHuntGame implements Listener {
         UUID hiderId = hider.getUniqueId();
         Bukkit.getScheduler().runTask(plugin, () -> {
             if (match != active || active.ending || active.roundEnded || !active.aliveHiders.contains(hiderId)) return;
+            // Warden forms take two tags, reflecting their tougher vanilla identity.
+            if ("WARDEN".equals(active.mobForms.getOrDefault(hiderId, "PIG"))) {
+                int hits = active.hiderHits.merge(hiderId, 1, Integer::sum);
+                if (hits < 2) {
+                    hider.sendTitle(ChatColor.DARK_AQUA + "WARDEN RESISTED", ChatColor.GRAY + "One more tag will find you", 2, 25, 5);
+                    hider.sendMessage(PREFIX + ChatColor.AQUA + "Your Warden form absorbed the first hunter hit!");
+                    hider.getWorld().playSound(hider.getLocation(), org.bukkit.Sound.ENTITY_WARDEN_HURT, 0.8f, 1.2f);
+                    return;
+                }
+            }
             active.aliveHiders.remove(hiderId);
             active.tagged.add(hiderId);
             incrementStat(active.hunter, "eliminations", 1);
@@ -1623,6 +1643,7 @@ public final class MobHuntGame implements Listener {
         final Map<UUID, PlayerSnapshot> snapshots = new HashMap<>();
         final Map<UUID, Integer> scores = new HashMap<>();
         final Map<UUID, String> mobForms = new HashMap<>();
+        final Map<UUID, Integer> hiderHits = new HashMap<>();
         final Map<UUID, Set<Material>> selectedTools = new HashMap<>();
         UUID hunter;
         int round;
