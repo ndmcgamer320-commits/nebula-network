@@ -797,6 +797,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             lobby.getWorld().setSpawnLocation(lobby.getBlockX(), lobby.getBlockY(), lobby.getBlockZ());
             applyLobbyBorder();
             if (hud != null) hud.updateLobby(lobby);
+            if (games != null) games.updateLobby(lobby);
             if (mobHunt != null) mobHunt.updateLobby(lobby);
             p.sendMessage(PREFIX + "Lobby spawn saved as the world spawn. Existing builds were not changed.");
             return true;
