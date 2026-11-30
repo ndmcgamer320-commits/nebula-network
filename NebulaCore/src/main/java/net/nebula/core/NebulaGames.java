@@ -31,7 +31,7 @@ public final class NebulaGames implements Listener {
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
 
     private final JavaPlugin plugin;
-    private final Location lobby;
+    private Location lobby;
     private final NamespacedKey npcKey;
     private final NamespacedKey botKey;
     private final Map<Integer, List<UUID>> bedWarsQueue = new HashMap<>();
@@ -54,8 +54,16 @@ public final class NebulaGames implements Listener {
 
     public void enable() {
         Bukkit.getPluginManager().registerEvents(this, plugin);
+        Bukkit.getScheduler().runTaskLater(plugin, this::spawnLobbyNpcs, 40L);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnBedWarsShops, 30L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::runGenerators, 200L, 200L);
+    }
+
+    /** Move all lobby game NPCs to the currently saved spawn. */
+    public void updateLobby(Location newLobby) {
+        if (newLobby == null || newLobby.getWorld() == null) return;
+        this.lobby = newLobby.clone();
+        spawnLobbyNpcs();
     }
 
     public void openBedWarsMenu(Player player) {
@@ -793,8 +801,10 @@ public final class NebulaGames implements Listener {
 
     private void spawnLobbyNpcs() {
         World world = lobby.getWorld();
-        for (Entity entity : world.getEntities()) {
-            if (entity.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) entity.remove();
+        for (World loadedWorld : Bukkit.getWorlds()) {
+            for (Entity entity : loadedWorld.getEntities()) {
+                if (entity.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) entity.remove();
+            }
         }
         spawnNpc(world, lobby.clone().add(-5, 0, 0), "§cBedWars", "BEDWARS");
         spawnNpc(world, lobby.clone().add(-1.7, 0, 0), "§dDuels", "DUELS");
