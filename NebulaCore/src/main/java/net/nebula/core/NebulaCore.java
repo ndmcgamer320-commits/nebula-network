@@ -344,7 +344,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     @EventHandler public void onLobbyInventoryClick(InventoryClickEvent e) {
         if (!(e.getWhoClicked() instanceof Player player) || !inLobby(player.getLocation())) return;
         if (e.getView().getTopInventory().getType() == InventoryType.CRAFTING
-                && !player.hasPermission("nebulacore.admin")) e.setCancelled(true);
+                && !hasNetworkAdmin(player)) e.setCancelled(true);
     }
 
     @EventHandler public void onLobbySwapHand(PlayerSwapHandItemsEvent e) {
@@ -386,7 +386,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onBreak(BlockBreakEvent e) {
-        if (inLobby(e.getBlock().getLocation()) && !e.getPlayer().hasPermission("nebulacore.admin")) {
+        if (inLobby(e.getBlock().getLocation()) && !hasNetworkAdmin(e.getPlayer())) {
             e.setCancelled(true);
             e.getPlayer().sendMessage(PREFIX + "The lobby is protected.");
         }
