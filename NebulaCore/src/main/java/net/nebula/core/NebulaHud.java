@@ -350,13 +350,9 @@ public final class NebulaHud implements Listener {
     }
 
     private void spawnLobbyNpcs() {
-        NamespacedKey legacyKey = new NamespacedKey(plugin, "nebula_npc");
-        for (Entity entity : lobby.getWorld().getNearbyEntities(lobby, 60, 30, 60)) {
-            if (entity.getType() == EntityType.VILLAGER
-                    && entity.getPersistentDataContainer().has(legacyKey, PersistentDataType.STRING)) {
-                entity.remove();
-            }
-        }
+        // Lobby game villagers are managed by NebulaGames and share its
+        // "nebula_npc" key. Do not remove them here; this class only manages
+        // the persistent Citizens player NPCs below.
         if (Bukkit.getPluginManager().getPlugin("Citizens") == null
                 || !Bukkit.getPluginManager().getPlugin("Citizens").isEnabled()) {
             plugin.getLogger().warning("Citizens is missing; skinned lobby NPCs were not created.");
