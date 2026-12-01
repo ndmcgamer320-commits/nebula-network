@@ -453,7 +453,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         boolean sounds = getPlayerSetting(player, "menu-sounds", true);
         boolean sidebar = getPlayerSetting(player, "scoreboard", true);
         boolean privateMessages = getPlayerSetting(player, "private-messages", true);
-        String abilityTrigger = getConfig().getString("player-settings." + player.getUniqueId() + ".mobhunt-ability-trigger", "SWAP_HANDS");
+        String abilityTrigger = getConfig().getString("mobhunt.player-settings." + player.getUniqueId() + ".trigger",
+                getConfig().getString("player-settings." + player.getUniqueId() + ".mobhunt-ability-trigger", "RIGHT_CLICK"));
         inv.setItem(10, item(nameTags ? Material.NAME_TAG : Material.PAPER,
                 "Player Name Tags: " + (nameTags ? "ON" : "OFF"), List.of("Show or hide player names above heads")));
         inv.setItem(11, item(hidden ? Material.GRAY_DYE : Material.LIME_DYE,
@@ -545,9 +546,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             playSettingsSound(p);
             openMenu(p);
         } else if (slot == 18) {
-            String current = getConfig().getString("player-settings." + p.getUniqueId() + ".mobhunt-ability-trigger", "SWAP_HANDS");
+            String triggerPath = "mobhunt.player-settings." + p.getUniqueId() + ".trigger";
+            String current = getConfig().getString(triggerPath,
+                    getConfig().getString("player-settings." + p.getUniqueId() + ".mobhunt-ability-trigger", "RIGHT_CLICK"));
             String next = current.equalsIgnoreCase("SWAP_HANDS") ? "RIGHT_CLICK" : "SWAP_HANDS";
-            getConfig().set("player-settings." + p.getUniqueId() + ".mobhunt-ability-trigger", next);
+            getConfig().set(triggerPath, next);
             saveConfig();
             p.sendMessage(PREFIX + "Mob ability trigger: " + (next.equals("SWAP_HANDS") ? "F (swap hands)" : "right-click"));
             playSettingsSound(p);
