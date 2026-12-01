@@ -53,7 +53,34 @@ public final class NebulaNetworkFeatures implements Listener {
     private void touch(Player player) {
         data.set(path(player.getUniqueId()) + ".name", player.getName());
     }
-    public int getElo(UUID id) { return number(id, "elo", 1000); }
+    /**
+     * Older builds accidentally stored per-mode ELO underneath the scalar
+     * "elo" path. Move those values to sibling keys and restore the overall
+     * score as a scalar so getInt("...elo") remains reliable.
+     */
+    private void migrateLegacyElo(UUID id) {
+        String overallPath = path(id) + ".elo";
+        if (!data.isConfigurationSection(overallPath)) return;
+        int overall = data.getInt(overallPath + ".overall", 1000);
+        for (String mode : List.of("duels", "bedwars", "survival")) {
+            String legacyPath = overallPath + "." + mode;
+            String currentPath = path(id) + ".elo_" + mode;
+            if (!data.contains(currentPath) && data.contains(legacyPath)) {
+                data.set(currentPath, data.getInt(legacyPath, 1000));
+            }
+        }
+        data.set(overallPath, overall);
+    }
+
+    private int getModeElo(UUID id, String mode) {
+        migrateLegacyElo(id);
+        return data.getInt(path(id) + ".elo_" + mode, 1000);
+    }
+
+    public int getElo(UUID id) {
+        migrateLegacyElo(id);
+        return number(id, "elo", 1000);
+    }
 
     private boolean limited(Player player, Map<UUID, Deque<Long>> buckets, int max, long windowMs, String type) {
         long now = System.currentTimeMillis();
@@ -135,20 +162,28 @@ public final class NebulaNetworkFeatures implements Listener {
         if (killer != null && !killer.equals(victim)) {
             UUID killerId = killer.getUniqueId();
             touch(killer);
-            data.set(path(killerId) + ".kills", number(killerId, "kills", 0) + 1);
-            data.set(path(killerId) + ".elo", getElo(killerId) + 15);
-            data.set(path(victimId) + ".elo", Math.max(0, getElo(victimId) - 10));
+            touch(victim);
+
             String mode = switch (victim.getWorld().getName()) {
                 case "duel_arena" -> "duels";
                 case "bedwars_1", "bedwars_2" -> "bedwars";
                 case "survival_1", "survival_2" -> "survival";
                 default -> "overall";
             };
+
+            // Read both scores before writing, after migrating any old nested
+            // ELO sections back to the scalar + sibling-key format.
+            int killerOverall = getElo(killerId);
+            int victimOverall = getElo(victimId);
+            int killerMode = mode.equals("overall") ? 0 : getModeElo(killerId, mode);
+            int victimMode = mode.equals("overall") ? 0 : getModeElo(victimId, mode);
+
+            data.set(path(killerId) + ".kills", number(killerId, "kills", 0) + 1);
+            data.set(path(killerId) + ".elo", killerOverall + 15);
+            data.set(path(victimId) + ".elo", Math.max(0, victimOverall - 10));
             if (!mode.equals("overall")) {
-                String modePath = path(killerId) + ".elo." + mode;
-                String victimModePath = path(victimId) + ".elo." + mode;
-                data.set(modePath, data.getInt(modePath, 1000) + 15);
-                data.set(victimModePath, Math.max(0, data.getInt(victimModePath, 1000) - 10));
+                data.set(path(killerId) + ".elo_" + mode, killerMode + 15);
+                data.set(path(victimId) + ".elo_" + mode, Math.max(0, victimMode - 10));
             }
         }
         save();
@@ -250,9 +285,9 @@ public final class NebulaNetworkFeatures implements Listener {
             sender.sendMessage(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "✦ NEBULA PLAYER PROFILE ✦");
             sender.sendMessage(ChatColor.LIGHT_PURPLE + target.getName() + ChatColor.GRAY + " | Network rank: " + ChatColor.WHITE + rank);
             sender.sendMessage(ChatColor.GRAY + "Overall ELO: " + ChatColor.AQUA + elo + ChatColor.GRAY + " | Competitive tier: " + ChatColor.GOLD + tier);
-            sender.sendMessage(ChatColor.GRAY + "Duels: " + ChatColor.AQUA + data.getInt(path(id) + ".elo.duels", 1000)
-                    + ChatColor.GRAY + " | BedWars: " + ChatColor.AQUA + data.getInt(path(id) + ".elo.bedwars", 1000)
-                    + ChatColor.GRAY + " | Survival: " + ChatColor.AQUA + data.getInt(path(id) + ".elo.survival", 1000));
+            sender.sendMessage(ChatColor.GRAY + "Duels: " + ChatColor.AQUA + getModeElo(id, "duels")
+                    + ChatColor.GRAY + " | BedWars: " + ChatColor.AQUA + getModeElo(id, "bedwars")
+                    + ChatColor.GRAY + " | Survival: " + ChatColor.AQUA + getModeElo(id, "survival"));
             sender.sendMessage(ChatColor.GRAY + "Kills: " + ChatColor.GREEN + number(id, "kills", 0)
                     + ChatColor.GRAY + " | Deaths: " + ChatColor.RED + number(id, "deaths", 0)
                     + ChatColor.GRAY + " | Ping: " + ChatColor.YELLOW + target.getPing() + "ms");
