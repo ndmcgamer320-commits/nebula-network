@@ -39,6 +39,7 @@ public final class NebulaGames implements Listener {
     private BedWarsMatch activeBedWars;
     private final Map<UUID, BedWarsMatch> bedWarsPlayers = new HashMap<>();
     private final Deque<UUID> duelQueue = new ArrayDeque<>();
+    private boolean duelArenaOccupied = false;
     private final Map<UUID, DuelMatch> duelPlayers = new HashMap<>();
     private final Map<UUID, DuelMatch> bots = new HashMap<>();
     private final Map<UUID, ItemStack[]> customKits = new HashMap<>();
@@ -111,8 +112,10 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + "A BedWars match is already running. Please wait for it to finish.");
             return;
         }
-        if (duelPlayers.containsKey(player.getUniqueId()) || bedWarsPlayers.containsKey(player.getUniqueId())) {
-            player.sendMessage(PREFIX + "Finish your current game first.");
+        UUID id = player.getUniqueId();
+        boolean queuedForDuel = duelQueue.contains(id);
+        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id) || queuedForDuel) {
+            player.sendMessage(PREFIX + "Finish your current game or leave your duel queue first.");
             return;
         }
         if (queuedTeamSize != 0 && queuedTeamSize != teamSize && !bedWarsQueue.isEmpty()) {
@@ -258,12 +261,18 @@ public final class NebulaGames implements Listener {
 
     private void queueDuel(Player player) {
         UUID id = player.getUniqueId();
-        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id)) {
-            player.sendMessage(PREFIX + "Finish your current game first.");
+        boolean queuedForBedWars = bedWarsQueue.values().stream().anyMatch(queue -> queue.contains(id));
+        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id) || queuedForBedWars) {
+            player.sendMessage(PREFIX + "Finish your current game or leave your BedWars queue first.");
             return;
         }
         if (!duelQueue.contains(id)) duelQueue.addLast(id);
         player.sendMessage(PREFIX + "You joined the CPvP duel queue. Waiting for another player...");
+        startNextQueuedDuel();
+    }
+
+    private void startNextQueuedDuel() {
+        if (duelArenaOccupied) return;
         while (duelQueue.size() >= 2) {
             UUID first = duelQueue.pollFirst();
             UUID second = duelQueue.pollFirst();
@@ -271,9 +280,19 @@ public final class NebulaGames implements Listener {
             Player b = Bukkit.getPlayer(second);
             if (a != null && b != null && a.isOnline() && b.isOnline()) {
                 startPlayerDuel(a, b);
-                break;
+                return;
             }
         }
+    }
+
+    private void tryReleaseDuelArena(DuelMatch match) {
+        if (!duelArenaOccupied || match == null || !match.finished) return;
+        for (UUID id : match.players()) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null && player.isOnline() && player.getWorld().equals(match.world)) return;
+        }
+        duelArenaOccupied = false;
+        startNextQueuedDuel();
     }
 
     private void leaveDuelQueue(Player player) {
@@ -288,6 +307,12 @@ public final class NebulaGames implements Listener {
             b.sendMessage(PREFIX + "Duel arena is not loaded.");
             return;
         }
+        if (duelArenaOccupied) {
+            duelQueue.addFirst(b.getUniqueId());
+            duelQueue.addFirst(a.getUniqueId());
+            return;
+        }
+        duelArenaOccupied = true;
         DuelMatch match = new DuelMatch(world, a.getUniqueId(), b.getUniqueId(), null);
         duelPlayers.put(a.getUniqueId(), match);
         duelPlayers.put(b.getUniqueId(), match);
@@ -301,8 +326,13 @@ public final class NebulaGames implements Listener {
 
     private void startBotDuel(Player player) {
         UUID id = player.getUniqueId();
-        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id)) {
-            player.sendMessage(PREFIX + "Finish your current game first.");
+        boolean queuedForBedWars = bedWarsQueue.values().stream().anyMatch(queue -> queue.contains(id));
+        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id) || queuedForBedWars) {
+            player.sendMessage(PREFIX + "Finish your current game or leave your BedWars queue first.");
+            return;
+        }
+        if (duelArenaOccupied) {
+            player.sendMessage(PREFIX + "The duel arena is busy. Please wait for the current match to finish.");
             return;
         }
         World world = Bukkit.getWorld("duel_arena");
@@ -311,6 +341,7 @@ public final class NebulaGames implements Listener {
             return;
         }
         leaveDuelQueue(player);
+        duelArenaOccupied = true;
         DuelMatch match = new DuelMatch(world, id, null, null);
         duelPlayers.put(id, match);
         snapshots.put(id, PlayerSnapshot.capture(player));
@@ -449,9 +480,10 @@ public final class NebulaGames implements Listener {
         PlayerSnapshot snapshot = snapshots.remove(player.getUniqueId());
         if (snapshot != null) snapshot.restore(player);
         bedWarsPlayers.remove(player.getUniqueId());
-        duelPlayers.remove(player.getUniqueId());
+        DuelMatch duel = duelPlayers.remove(player.getUniqueId());
         player.setFireTicks(0);
         player.setFallDistance(0);
+        if (duel != null && duel.finished) tryReleaseDuelArena(duel);
     }
 
     private void runRespawnRestore(Player player, Location destination) {
@@ -759,6 +791,7 @@ public final class NebulaGames implements Listener {
         if (snapshot != null) snapshot.restore(player);
         bedWarsPlayers.remove(id);
         duelPlayers.remove(id);
+        if (duel != null) tryReleaseDuelArena(duel);
     }
 
     @EventHandler
@@ -782,6 +815,7 @@ public final class NebulaGames implements Listener {
             PlayerSnapshot snapshot = snapshots.remove(id);
             if (snapshot != null) snapshot.restore(player);
             duelPlayers.remove(id);
+            tryReleaseDuelArena(duel);
         }
     }
 
