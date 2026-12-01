@@ -1496,17 +1496,31 @@ public final class MobHuntGame implements Listener {
 
     @EventHandler
     public void onDrop(PlayerDropItemEvent event) {
-        if (isMatchPlayer(event.getPlayer())) event.setCancelled(true);
+        UUID id = event.getPlayer().getUniqueId();
+        if (isMatchPlayer(event.getPlayer()) || practiceSessions.containsKey(id)) event.setCancelled(true);
     }
 
     @EventHandler
     public void onTeleportOut(PlayerTeleportEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
         Match active = match;
-        if (active == null || active.ending || !active.players.contains(event.getPlayer().getUniqueId())) return;
-        if (event.getFrom().getWorld().equals(world) && event.getTo() != null
+        if (active != null && !active.ending && active.players.contains(id)
+                && event.getFrom().getWorld().equals(world) && event.getTo() != null
                 && !event.getTo().getWorld().equals(world)) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(PREFIX + ChatColor.RED + "Finish the Mob Hunt match before leaving.");
+            player.sendMessage(PREFIX + ChatColor.RED + "Finish the Mob Hunt match before leaving.");
+            return;
+        }
+
+        // Practice is solo, so leaving its world should clean up the session
+        // and restore the player's saved inventory instead of leaving a stale
+        // practice session attached to them.
+        if (practiceSessions.containsKey(id) && practiceWorld != null
+                && event.getFrom().getWorld().equals(practiceWorld) && event.getTo() != null
+                && !event.getTo().getWorld().equals(practiceWorld)) {
+            event.setCancelled(true);
+            leavePractice(player);
         }
     }
 
