@@ -147,8 +147,8 @@ public final class NebulaNetworkFeatures implements Listener {
             player.sendMessage(PREFIX + ChatColor.RED + "Command cooldown active.");
             return;
         }
-        String command = event.getMessage().toLowerCase(Locale.ROOT);
-        if (command.startsWith("/msg ") || command.startsWith("/tell ") || command.startsWith("/w ")) return;
+        // Private-message aliases are rate-limited too; otherwise they can
+        // bypass the command spam protection entirely.
         if (limited(player, commandTimes, 10, 5000L, "command burst")) event.setCancelled(true);
     }
 
