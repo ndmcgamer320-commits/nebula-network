@@ -839,7 +839,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             line.addExtra(remove);
             player.spigot().sendMessage(line);
         }
-        player.sendMessage(PREFIX + ChatColor.GRAY + "Click [REMOVE] beside an entity. Players are never listed.");
+        player.sendMessage(PREFIX + ChatColor.GRAY + "Click [REMOVE] beside an entity. Real players are never listed.");
         return true;
     }
 
@@ -852,7 +852,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (java.util.Set.of("msg", "reply").contains(commandName)) return handlePrivateMessage(sender, commandName, args);
         if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
         if (commandName.equals("nbinspect")) return handleNbInspectCommand(sender, args);
-        if (java.util.Set.of("stats", "leaderboard", "sus", "profile").contains(commandName)) {
+        if (java.util.Set.of("stats", "leaderboard", "sus", "profile", "ping", "report").contains(commandName)) {
             return networkFeatures.handleCommand(sender, command.getName(), args);
         }
         if (command.getName().equalsIgnoreCase("dineth1124")) {
