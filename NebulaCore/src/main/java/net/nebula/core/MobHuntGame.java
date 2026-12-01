@@ -1512,11 +1512,25 @@ public final class MobHuntGame implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        UUID id = event.getPlayer().getUniqueId();
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
         if (queue.remove(id) && queue.size() < MIN_PLAYERS) cancelQueueCountdown();
+
+        // PlayerQuitEvent fires before Bukkit saves player data. Restore the
+        // pre-game snapshot now so disconnecting cannot save a temporary kit.
+        PlayerSnapshot practiceSnapshot = practiceSnapshots.remove(id);
+        if (practiceSessions.remove(id) != null && practiceSnapshot != null) {
+            practiceSnapshot.restoreBeforeQuit(player);
+            DisguiseAPI.undisguiseToAll(player);
+        }
+
         Match active = match;
-        if (practiceSessions.remove(id) != null) practiceSnapshots.remove(id);
         if (active == null || !active.players.contains(id)) return;
+        PlayerSnapshot matchSnapshot = active.snapshots.remove(id);
+        if (matchSnapshot != null) {
+            matchSnapshot.restoreBeforeQuit(player);
+            DisguiseAPI.undisguiseToAll(player);
+        }
         active.players.remove(id);
         active.aliveHiders.remove(id);
         if (active.players.size() < MIN_PLAYERS) {
@@ -1716,27 +1730,34 @@ public final class MobHuntGame implements Listener {
             // Restore on the next tick so lobby/world listeners cannot overwrite
             // the saved hotbar while the teleport event is still being processed.
             Bukkit.getScheduler().runTask(plugin, () -> {
-                if (!player.isOnline()) return;
-                PlayerInventory inv = player.getInventory();
-                inv.clear();
-                inv.setContents(cloneItems(contents));
-                inv.setArmorContents(cloneItems(armor));
-                inv.setItemInOffHand(offhand == null ? null : offhand.clone());
-                player.setGameMode(gameMode);
-                player.setFoodLevel(food);
-                player.setSaturation(saturation);
-                double max = player.getAttribute(Attribute.MAX_HEALTH).getValue();
-                player.setHealth(Math.max(1.0, Math.min(health, max)));
-                player.setLevel(level);
-                player.setExp(exp);
-                for (PotionEffect effect : player.getActivePotionEffects()) player.removePotionEffect(effect.getType());
-                for (PotionEffect effect : effects) player.addPotionEffect(effect);
-                player.setWalkSpeed(walkSpeed);
-                player.setFlySpeed(flySpeed);
-                player.setAllowFlight(allowFlight);
-                player.setFlying(allowFlight && flying);
-                player.updateInventory();
+                if (player.isOnline()) restoreState(player);
             });
+        }
+
+        void restoreBeforeQuit(Player player) {
+            restoreState(player);
+        }
+
+        private void restoreState(Player player) {
+            PlayerInventory inv = player.getInventory();
+            inv.clear();
+            inv.setContents(cloneItems(contents));
+            inv.setArmorContents(cloneItems(armor));
+            inv.setItemInOffHand(offhand == null ? null : offhand.clone());
+            player.setGameMode(gameMode);
+            player.setFoodLevel(food);
+            player.setSaturation(saturation);
+            double max = player.getAttribute(Attribute.MAX_HEALTH).getValue();
+            player.setHealth(Math.max(1.0, Math.min(health, max)));
+            player.setLevel(level);
+            player.setExp(exp);
+            for (PotionEffect effect : player.getActivePotionEffects()) player.removePotionEffect(effect.getType());
+            for (PotionEffect effect : effects) player.addPotionEffect(effect);
+            player.setWalkSpeed(walkSpeed);
+            player.setFlySpeed(flySpeed);
+            player.setAllowFlight(allowFlight);
+            player.setFlying(allowFlight && flying);
+            player.updateInventory();
         }
 
         private static ItemStack[] cloneItems(ItemStack[] input) {
