@@ -307,8 +307,8 @@ public final class NebulaNetworkFeatures implements Listener {
             UUID id = online.getUniqueId();
             sender.sendMessage(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "✦ " + online.getName() + " STATS ✦");
             sender.sendMessage(ChatColor.GRAY + "Overall ELO: " + ChatColor.AQUA + getElo(id)
-                    + ChatColor.GRAY + " | Duels: " + ChatColor.AQUA + data.getInt(path(id) + ".elo.duels", 1000)
-                    + ChatColor.GRAY + " | BedWars: " + ChatColor.AQUA + data.getInt(path(id) + ".elo.bedwars", 1000));
+                    + ChatColor.GRAY + " | Duels: " + ChatColor.AQUA + getModeElo(id, "duels")
+                    + ChatColor.GRAY + " | BedWars: " + ChatColor.AQUA + getModeElo(id, "bedwars"));
             sender.sendMessage(ChatColor.GRAY + "Kills: " + ChatColor.GREEN + number(id, "kills", 0)
                     + ChatColor.GRAY + " | Deaths: " + ChatColor.RED + number(id, "deaths", 0));
             sender.sendMessage(ChatColor.GRAY + "Activity flags: " + ChatColor.YELLOW + number(id, "flags", 0));
