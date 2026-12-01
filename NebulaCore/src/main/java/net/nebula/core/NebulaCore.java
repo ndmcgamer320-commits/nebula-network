@@ -919,6 +919,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (worldManager != null && commandName.equals("world")) return worldManager.handleCommand(sender, command, args);
         if (java.util.Set.of("msg", "reply").contains(commandName)) return handlePrivateMessage(sender, commandName, args);
         if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
+        if (commandName.equals("nbstatus")) return handleNbStatusCommand(sender);
         if (commandName.equals("nbinspect")) return handleNbInspectCommand(sender, args);
         if (java.util.Set.of("stats", "leaderboard", "sus", "profile", "ping", "report").contains(commandName)) {
             return networkFeatures.handleCommand(sender, command.getName(), args);
