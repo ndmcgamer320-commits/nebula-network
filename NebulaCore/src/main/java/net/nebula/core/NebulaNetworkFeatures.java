@@ -81,7 +81,7 @@ public final class NebulaNetworkFeatures implements Listener {
             data.set(base + ".lastFlag", reason + " @ " + new Date());
             save();
             for (Player staff : Bukkit.getOnlinePlayers()) {
-                if (staff.hasPermission("nebulacore.admin")) {
+                if (isAdmin(staff)) {
                     staff.sendMessage(PREFIX + ChatColor.RED + "Activity flag: " + ChatColor.WHITE
                             + player.getName() + ChatColor.GRAY + " (" + reason + ")");
                 }
@@ -155,7 +155,10 @@ public final class NebulaNetworkFeatures implements Listener {
     }
 
     private boolean isAdmin(CommandSender sender) {
-        return sender.hasPermission("nebulacore.admin");
+        if (sender.hasPermission("nebulacore.admin")) return true;
+        if (!(sender instanceof Player player)) return true; // server console
+        String rank = plugin.getConfig().getString("ranks." + player.getUniqueId(), "MEMBER");
+        return rank.equalsIgnoreCase("OWNER") || rank.equalsIgnoreCase("ADMIN");
     }
 
     public boolean handleCommand(CommandSender sender, String command, String[] args) {
@@ -226,7 +229,7 @@ public final class NebulaNetworkFeatures implements Listener {
             reportCooldowns.put(reporter.getUniqueId(), now + 30000L);
             reporter.sendMessage(PREFIX + ChatColor.GREEN + "Report submitted. Staff will review it.");
             for (Player staff : Bukkit.getOnlinePlayers()) {
-                if (staff.hasPermission("nebulacore.admin")) {
+                if (isAdmin(staff)) {
                     staff.sendMessage(PREFIX + ChatColor.RED + "New report #" + id + ": "
                             + reporter.getName() + " reported " + target.getName() + " — " + reason);
                 }
