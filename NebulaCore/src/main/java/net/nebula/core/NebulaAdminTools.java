@@ -198,6 +198,9 @@ public final class NebulaAdminTools implements Listener {
 
     private void openPlayerEditor(Player viewer, Player target) {
         UUID id = target.getUniqueId();
+        // Read the shared stats file at display time rather than using a
+        // snapshot captured when the plugin was enabled.
+        YamlConfiguration stats = YamlConfiguration.loadConfiguration(statsFile);
         int kills = stats.getInt("players." + id + ".kills", target.getStatistic(Statistic.PLAYER_KILLS));
         int deaths = stats.getInt("players." + id + ".deaths", target.getStatistic(Statistic.DEATHS));
         int elo = stats.getInt("players." + id + ".elo", 1000);
