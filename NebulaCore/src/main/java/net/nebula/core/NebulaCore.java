@@ -791,6 +791,56 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         return true;
     }
 
+    private boolean handleNbStatusCommand(CommandSender sender) {
+        if (!hasNetworkAdmin(sender)) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "You need ADMIN or OWNER permission.");
+            return true;
+        }
+
+        Runtime runtime = Runtime.getRuntime();
+        long usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
+        long maxMb = runtime.maxMemory() / (1024L * 1024L);
+        double[] tps = Bukkit.getTPS();
+        double oneMinuteTps = tps.length > 0 ? tps[0] : 20.0;
+        double fiveMinuteTps = tps.length > 1 ? tps[1] : oneMinuteTps;
+        double fifteenMinuteTps = tps.length > 2 ? tps[2] : fiveMinuteTps;
+        ChatColor tpsColor = oneMinuteTps >= 19.0 ? ChatColor.GREEN
+                : oneMinuteTps >= 16.0 ? ChatColor.YELLOW : ChatColor.RED;
+
+        sender.sendMessage(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "✦ NEBULA SERVER HEALTH ✦");
+        sender.sendMessage(ChatColor.GRAY + "Server: " + ChatColor.WHITE + Bukkit.getName()
+                + " | Minecraft " + Bukkit.getMinecraftVersion());
+        sender.sendMessage(ChatColor.GRAY + "Players: " + ChatColor.AQUA + Bukkit.getOnlinePlayers().size()
+                + ChatColor.GRAY + "/" + Bukkit.getMaxPlayers()
+                + " | Worlds: " + ChatColor.AQUA + Bukkit.getWorlds().size());
+        sender.sendMessage(ChatColor.GRAY + "TPS (1m / 5m / 15m): " + tpsColor
+                + String.format(java.util.Locale.ROOT, "%.2f / %.2f / %.2f",
+                oneMinuteTps, fiveMinuteTps, fifteenMinuteTps)
+                + ChatColor.GRAY + " | Avg tick: " + ChatColor.WHITE
+                + String.format(java.util.Locale.ROOT, "%.2f ms", Bukkit.getAverageTickTime()));
+        sender.sendMessage(ChatColor.GRAY + "Memory: " + ChatColor.AQUA + usedMb
+                + ChatColor.GRAY + " / " + maxMb + " MB used");
+
+        for (World world : Bukkit.getWorlds().stream()
+                .sorted(java.util.Comparator.comparing(World::getName)).toList()) {
+            sender.sendMessage(ChatColor.DARK_GRAY + " • " + ChatColor.WHITE + world.getName()
+                    + ChatColor.GRAY + " | players: " + ChatColor.AQUA + world.getPlayers().size()
+                    + ChatColor.GRAY + " | loaded chunks: " + ChatColor.AQUA + world.getLoadedChunks().length);
+        }
+
+        org.bukkit.plugin.Plugin[] plugins = Bukkit.getPluginManager().getPlugins();
+        long enabledPlugins = java.util.Arrays.stream(plugins).filter(org.bukkit.plugin.Plugin::isEnabled).count();
+        String enabledNames = java.util.Arrays.stream(plugins)
+                .filter(org.bukkit.plugin.Plugin::isEnabled)
+                .map(org.bukkit.plugin.Plugin::getName)
+                .sorted()
+                .collect(java.util.stream.Collectors.joining(", "));
+        sender.sendMessage(ChatColor.GRAY + "Plugins: " + ChatColor.AQUA + enabledPlugins
+                + ChatColor.GRAY + "/" + plugins.length + " enabled");
+        sender.sendMessage(ChatColor.DARK_GRAY + enabledNames);
+        return true;
+    }
+
     private boolean handleNbInspectCommand(CommandSender sender, String[] args) {
         if (!(sender instanceof Player player)) {
             sender.sendMessage(PREFIX + "Players only.");
