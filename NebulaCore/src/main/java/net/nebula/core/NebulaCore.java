@@ -85,8 +85,23 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         for (String name : List.of("survival_1", "survival_2", "bedwars_1", "bedwars_2",
                 "pillars_1", "pillars_2", "duel_arena")) {
             World world = Bukkit.getWorld(name);
-            if (world == null) world = Bukkit.createWorld(new WorldCreator(name));
-            if (world != null) world.setGameRule(org.bukkit.GameRule.DO_IMMEDIATE_RESPAWN, true);
+            boolean buildInitialArena = false;
+            if (world == null) {
+                // Only create a code-built arena when its world folder has no
+                // saved level.dat. Existing saved arena worlds are never rebuilt.
+                boolean arenaWorld = name.equals("bedwars_1") || name.equals("duel_arena");
+                File levelFile = new File(getServer().getWorldContainer(), name + File.separator + "level.dat");
+                buildInitialArena = arenaWorld && !levelFile.isFile();
+                world = Bukkit.createWorld(new WorldCreator(name));
+            }
+            if (world != null) {
+                world.setGameRule(org.bukkit.GameRule.DO_IMMEDIATE_RESPAWN, true);
+                if (buildInitialArena) {
+                    if (name.equals("bedwars_1")) ArenaBuilder.buildBedWars(world);
+                    else if (name.equals("duel_arena")) ArenaBuilder.buildDuel(world);
+                    getLogger().info("Generated initial " + name + " arena because no saved world existed.");
+                }
+            }
         }
 
         lastSurvivalFile = new File(getDataFolder(), "last-survival.yml");
