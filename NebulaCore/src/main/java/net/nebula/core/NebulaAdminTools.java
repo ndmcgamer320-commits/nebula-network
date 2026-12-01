@@ -29,7 +29,6 @@ public final class NebulaAdminTools implements Listener {
     private static final String PILLARS_MENU = ChatColor.DARK_PURPLE + "LUCKY PILLARS SETUP";
     private final JavaPlugin plugin;
     private final File statsFile;
-    private final YamlConfiguration stats;
     private final NamespacedKey playerKey;
     private final NamespacedKey displayKey;
     private final NamespacedKey displayTypeKey;
@@ -39,7 +38,6 @@ public final class NebulaAdminTools implements Listener {
     public NebulaAdminTools(JavaPlugin plugin) {
         this.plugin = plugin;
         this.statsFile = new File(plugin.getDataFolder(), "network-data.yml");
-        this.stats = YamlConfiguration.loadConfiguration(statsFile);
         this.playerKey = new NamespacedKey(plugin, "admin_player_uuid");
         this.displayKey = new NamespacedKey(plugin, "admin_display");
         this.displayTypeKey = new NamespacedKey(plugin, "admin_display_type");
@@ -283,6 +281,9 @@ public final class NebulaAdminTools implements Listener {
     }
 
     private void createDisplay(Player player, String type) {
+        // Reload the shared stats file so displays reflect kills/ELO recorded
+        // after plugin startup by NebulaNetworkFeatures.
+        YamlConfiguration stats = YamlConfiguration.loadConfiguration(statsFile);
         World world = player.getWorld();
         for (Entity entity : world.getEntities()) {
             if (entity instanceof TextDisplay && type.equals(entity.getPersistentDataContainer().get(displayTypeKey, PersistentDataType.STRING))) {
