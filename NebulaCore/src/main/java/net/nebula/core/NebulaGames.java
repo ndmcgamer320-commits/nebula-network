@@ -766,7 +766,7 @@ public final class NebulaGames implements Listener {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
         BedWarsMatch bw = bedWarsPlayers.get(id);
-        if (bw != null && !bw.finished && !event.getFrom().equals(player.getWorld())) {
+        if (bw != null && !bw.finished && event.getFrom().equals(bw.world)) {
             boolean red = bw.red.contains(id);
             (red ? bw.redAlive : bw.blueAlive).remove(id);
             checkBedWarsWinner(bw);
@@ -775,7 +775,7 @@ public final class NebulaGames implements Listener {
             bedWarsPlayers.remove(id);
         }
         DuelMatch duel = duelPlayers.get(id);
-        if (duel != null && !duel.finished && !event.getFrom().equals(player.getWorld())) {
+        if (duel != null && !duel.finished && event.getFrom().equals(duel.world)) {
             UUID opponent = duel.opponent(id);
             String winner = opponent == null ? "The Practice Bot" : Optional.ofNullable(Bukkit.getPlayer(opponent)).map(Player::getName).orElse("Opponent");
             finishDuel(duel, opponent, winner);
@@ -803,7 +803,13 @@ public final class NebulaGames implements Listener {
         World world = lobby.getWorld();
         for (World loadedWorld : Bukkit.getWorlds()) {
             for (Entity entity : loadedWorld.getEntities()) {
-                if (entity.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) entity.remove();
+                String action = entity.getPersistentDataContainer().get(npcKey, PersistentDataType.STRING);
+                // Refresh only lobby game NPCs. BedWars shopkeepers use BW_SHOP
+                // and must survive this refresh in the BedWars world.
+                if ("BEDWARS".equals(action) || "DUELS".equals(action)
+                        || "SURVIVAL".equals(action) || "PRACTICE".equals(action)) {
+                    entity.remove();
+                }
             }
         }
         spawnNpc(world, lobby.clone().add(-5, 0, 0), "§cBedWars", "BEDWARS");
