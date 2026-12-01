@@ -678,7 +678,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (section.equals("all") || section.equals("player")) {
             sender.sendMessage(ChatColor.LIGHT_PURPLE + "PLAYER: " + ChatColor.GRAY
                     + "/spawn, /menu, /settings, /rtp, /bedwars, /duel, /mobhunt, /stats, /profile, /ping, /report, /leaderboard");
-            sender.sendMessage(ChatColor.GRAY + "  /duel player | /duel queue | /duel bot | /duel accept | /duel deny | /duel leave");
+            sender.sendMessage(ChatColor.GRAY + "  /duel queue | /duel bot | /duel edit | /duel leave");
             sender.sendMessage(ChatColor.GRAY + "  /rank — view your current network rank");
         }
         if (section.equals("all") || section.equals("arena")) {
