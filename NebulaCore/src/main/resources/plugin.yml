@@ -98,6 +98,12 @@ commands:
   sus:
     description: Review flagged player activity (staff only).
     usage: /sus [list|check <player>|clear <player>]
+  ping:
+    description: Check your ping or inspect another player's ping as staff.
+    usage: /ping [player]
+  report:
+    description: Report a player or review reports as staff.
+    usage: /report <player> <reason> | /report list | /report close <id>
 permissions:
   nebulacore.admin:
     default: op
