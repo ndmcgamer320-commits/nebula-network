@@ -54,6 +54,9 @@ commands:
   nbinspect:
     description: List nearby entities with clickable remove actions (admins only).
     usage: /nbinspect [remove <entity-id>]
+  nbstatus:
+    description: Show server health, TPS, memory, plugins and loaded worlds (admins only).
+    usage: /nbstatus
   world:
     description: Search Modrinth world maps or import a direct ZIP archive.
     usage: /world search <query> | /world url <direct-zip-url> <world_name>
