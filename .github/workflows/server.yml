@@ -93,6 +93,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Restore Maven dependency cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          # A new key per run lets newly downloaded dependencies be saved for the next restart.
+          key: nebula-maven-${{ runner.os }}-${{ hashFiles('NebulaCore/pom.xml') }}-${{ github.run_id }}
+          restore-keys: |
+            nebula-maven-${{ runner.os }}-${{ hashFiles('NebulaCore/pom.xml') }}-
+          save-always: true
+
       - name: Download Paper 1.21.11
         run: |
           sudo apt-get update
@@ -115,7 +125,21 @@ jobs:
 
       - name: Compile NebulaCore
         run: |
-          mvn -B -f NebulaCore/pom.xml package
+          set -euo pipefail
+          # PaperMC's Maven repository can occasionally return transient HTTP 530 errors.
+          # Retry the build while reusing the restored ~/.m2/repository cache.
+          for attempt in 1 2 3; do
+            if mvn -B -f NebulaCore/pom.xml package; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::NebulaCore build failed after 3 attempts."
+              exit 1
+            fi
+            echo "Maven build failed (attempt $attempt/3); retrying in 20 seconds..."
+            sleep 20
+          done
+          test -s NebulaCore/target/NebulaCore-1.0.0.jar
           mkdir -p plugins
           cp NebulaCore/target/NebulaCore-1.0.0.jar plugins/
 
