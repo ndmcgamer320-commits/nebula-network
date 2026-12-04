@@ -202,15 +202,14 @@ jobs:
           fi
           test -s plugins/xmoney-1.0.1.jar
 
-          # Seed xMoney's default config, then leave /pay to DonutPay and /bal to DonutPay.
+          # Seed the official xMoney 1.0.1 default config from its versioned source fixture.
+          # The release JAR does not bundle config.yml; xMoney creates one on first start.
           mkdir -p plugins/xMoney
-          xmoney_config_entry=$(unzip -Z1 plugins/xmoney-1.0.1.jar | grep -E '(^|/)config.yml$' | head -n 1 || true)
-          if [ -z "$xmoney_config_entry" ]; then
-            echo "::error::Could not find xMoney's default config.yml in its official JAR."
-            exit 1
-          fi
           if [ ! -s plugins/xMoney/config.yml ]; then
-            unzip -p plugins/xmoney-1.0.1.jar "$xmoney_config_entry" > plugins/xMoney/config.yml
+            curl -fL --retry 3 \
+              -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" \
+              "https://raw.githubusercontent.com/xena-studios/plugins/c9ac3a6adf440e33d4c5b634de7bf5167eb9976e/xmoney/common/src/jvmTest/resources/config-1.0.1.yml" \
+              -o plugins/xMoney/config.yml
           fi
           python3 - <<'PY'
           from pathlib import Path
@@ -235,14 +234,16 @@ jobs:
                   continue
               if indent == commands_indent + 2 and stripped.endswith(":"):
                   current = stripped[:-1]
-              elif indent == commands_indent + 4 and current == "pay" and stripped == "enabled: true":
-                  lines[i] = " " * (commands_indent + 4) + "enabled: false"
+              elif indent == commands_indent + 4 and current == "pay" and stripped.startswith("enabled:"):
+                  if stripped != "enabled: false":
+                      lines[i] = " " * (commands_indent + 4) + "enabled: false"
                   changed_pay = True
               elif indent == commands_indent + 4 and current == "balance" and stripped.startswith("aliases:"):
-                  lines[i] = " " * (commands_indent + 4) + "aliases: []"
+                  if stripped != "aliases: []":
+                      lines[i] = " " * (commands_indent + 4) + "aliases: []"
                   changed_balance = True
           if not changed_pay or not changed_balance:
-              raise SystemExit("Could not safely disable xMoney /pay and its /bal alias; refusing to start.")
+              raise SystemExit("Could not safely reserve /pay and /bal for DonutPay.")
           path.write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
 
