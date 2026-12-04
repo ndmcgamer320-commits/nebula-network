@@ -755,7 +755,10 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         }
         if (section.equals("all") || section.equals("admin")) {
             sender.sendMessage(ChatColor.LIGHT_PURPLE + "ADMIN: " + ChatColor.GRAY
-                    + "/setlobby, /arenareset [bedwars|duel|all], /nebula lagclear, /sus [list|check|clear]");
+                    + "/adminmenu, /player edit, /adminworlds, /arena edit, /pillars, /display");
+            sender.sendMessage(ChatColor.GRAY + "  /setlobby, /arenareset, /nbinspect, /nbstatus, /nbanti, /sus");
+            sender.sendMessage(ChatColor.GRAY + "  Basic tools: /gamemode, /tp, /time, /weather, /kick");
+            sender.sendMessage(ChatColor.GRAY + "  Owner-only: /rank <player> <rank>, /op, /give");
             sender.sendMessage(ChatColor.GRAY + "  /nebula help admin — show this section");
         }
         if (!List.of("all", "player", "arena", "admin", "ranks").contains(section)) {
