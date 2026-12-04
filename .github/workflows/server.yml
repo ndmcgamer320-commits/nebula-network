@@ -190,6 +190,8 @@ jobs:
           install_modrinth_plugin donut-shop plugins/DonutShop.jar
           install_modrinth_plugin donutsell plugins/DonutSell.jar
 
+          # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
+          rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
           # xMoney is the free economy provider and includes Vault compatibility.
           if [ ! -s plugins/xmoney-1.0.1.jar ]; then
             curl -fL --retry 3 \
