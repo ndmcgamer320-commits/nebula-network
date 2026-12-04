@@ -30,6 +30,8 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -331,8 +333,20 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onPlayerTeleport(PlayerTeleportEvent e) {
-        if (e.getTo() == null || e.getFrom().getWorld().equals(e.getTo().getWorld())) return;
+        if (e.getTo() == null) return;
+        if (isSurvivalOne(e.getFrom().getWorld()) && !isSurvivalOne(e.getTo().getWorld())
+                && isEconomyMenu(e.getPlayer().getOpenInventory())) {
+            e.setCancelled(true);
+            e.getPlayer().sendMessage(PREFIX + ChatColor.RED
+                    + "Close your Shop/Sell/Pay menu before leaving Survival World 1.");
+            return;
+        }
+        if (e.getFrom().getWorld().equals(e.getTo().getWorld())) return;
         saveSurvivalLocation(e.getPlayer(), e.getFrom());
+    }
+
+    private boolean isSurvivalOne(World world) {
+        return world != null && world.getName().equalsIgnoreCase("survival_1");
     }
 
     private boolean isSurvivalWorld(World world) {
@@ -728,6 +742,54 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (java.util.Set.of("op", "deop", "give").contains(root)) {
             event.setCancelled(true);
             player.sendMessage(PREFIX + ChatColor.RED + "Admin rank cannot use /op, /deop or /give.");
+        }
+    }
+
+    private boolean isEconomyMenu(org.bukkit.inventory.InventoryView view) {
+        if (view == null) return false;
+        String title = ChatColor.stripColor(view.getTitle());
+        if (title == null) return false;
+        title = title.toLowerCase(java.util.Locale.ROOT);
+        return title.contains("shop") || title.contains("sell") || title.contains("worth")
+                || title.contains("payment") || title.contains("transaction")
+                || title.contains("balance") || title.contains("confirm");
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void restrictEconomyCommands(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        if (isSurvivalOne(player.getWorld())) return;
+        String raw = event.getMessage().trim();
+        if (!raw.startsWith("/")) return;
+        String root = raw.substring(1).split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        int namespace = root.lastIndexOf(':');
+        if (namespace >= 0) root = root.substring(namespace + 1);
+        if (java.util.Set.of("pay", "paytoggle", "payhistory", "phistory", "bal", "balance",
+                "baltop", "balancetop", "money", "moneytop", "eco", "economy", "xmoney",
+                "shop", "sell", "sellitems", "worth", "donutsell").contains(root)) {
+            event.setCancelled(true);
+            player.sendMessage(PREFIX + ChatColor.RED
+                    + "Money, Pay, Shop and Sell commands are available only in Survival World 1.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void restrictEconomyInventory(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player) || isSurvivalOne(player.getWorld())) return;
+        if (isEconomyMenu(event.getView())) {
+            event.setCancelled(true);
+            player.sendMessage(PREFIX + ChatColor.RED
+                    + "This money menu only works in Survival World 1.");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void restrictEconomyInventoryDrag(InventoryDragEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player) || isSurvivalOne(player.getWorld())) return;
+        if (isEconomyMenu(event.getView())) {
+            event.setCancelled(true);
+            player.sendMessage(PREFIX + ChatColor.RED
+                    + "This money menu only works in Survival World 1.");
         }
     }
 
