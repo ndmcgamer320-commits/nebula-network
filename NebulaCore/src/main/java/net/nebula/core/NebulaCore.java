@@ -50,6 +50,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     private Location lobby;
     private final Map<UUID, Boolean> playersHidden = new HashMap<>();
     private final Map<UUID, PermissionAttachment> grimExemptionAttachments = new HashMap<>();
+    private final Map<UUID, PermissionAttachment> adminCommandAttachments = new HashMap<>();
     private final Random random = new Random();
     private NebulaGames games;
     private NebulaHud hud;
@@ -228,6 +229,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         Player player = e.getPlayer();
         e.setJoinMessage(null);
         applySavedGrimExemption(player);
+        refreshAdminPermissions(player);
         waitForAuthentication(player);
     }
 
@@ -238,6 +240,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 if (!player.isOnline()) { cancel(); return; }
                 AuthMeApi authMe = AuthMeApi.getInstance();
                 if (authMe != null && authMe.isAuthenticated(player)) {
+                    refreshAdminPermissions(player);
                     returnPlayerToLobby(player);
                     player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Welcome to Nebula Network! " + ChatColor.GRAY + "Use /menu to choose a game.");
                     Bukkit.broadcastMessage(PREFIX + ChatColor.WHITE + player.getName() + ChatColor.GRAY + " joined the network.");
@@ -352,6 +355,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onArenaQuit(PlayerQuitEvent e) {
+        PermissionAttachment adminAttachment = adminCommandAttachments.remove(e.getPlayer().getUniqueId());
+        if (adminAttachment != null) e.getPlayer().removeAttachment(adminAttachment);
         saveSurvivalLocation(e.getPlayer(), e.getPlayer().getWorld());
         // Preserve edited arena builds when the last player leaves.
     }
@@ -667,6 +672,45 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     private boolean hasNetworkAdmin(CommandSender sender) {
         return sender.hasPermission("nebulacore.admin") || (hud != null && hud.isAdminRank(sender));
+    }
+
+    private boolean isAdminRank(Player player) {
+        return getConfig().getString("ranks." + player.getUniqueId(), "MEMBER").equalsIgnoreCase("ADMIN");
+    }
+
+    public void refreshAdminPermissions(Player player) {
+        if (player == null || !player.isOnline()) return;
+        PermissionAttachment old = adminCommandAttachments.remove(player.getUniqueId());
+        if (old != null) player.removeAttachment(old);
+        if (!isAdminRank(player)) return;
+
+        PermissionAttachment attachment = player.addAttachment(this);
+        for (String node : List.of(
+                "minecraft.command.gamemode",
+                "minecraft.command.teleport",
+                "minecraft.command.tp",
+                "minecraft.command.time",
+                "minecraft.command.weather",
+                "minecraft.command.kick",
+                "minecraft.command.list",
+                "minecraft.command.effect"
+        )) attachment.setPermission(node, true);
+        adminCommandAttachments.put(player.getUniqueId(), attachment);
+        player.recalculatePermissions();
+    }
+
+    @EventHandler public void protectAdminRestrictedCommands(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        if (!isAdminRank(player)) return;
+        String raw = event.getMessage().trim();
+        if (!raw.startsWith("/")) return;
+        String root = raw.substring(1).split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        int namespace = root.lastIndexOf(':');
+        if (namespace >= 0) root = root.substring(namespace + 1);
+        if (java.util.Set.of("op", "deop", "give").contains(root)) {
+            event.setCancelled(true);
+            player.sendMessage(PREFIX + ChatColor.RED + "Admin rank cannot use /op, /deop or /give.");
+        }
     }
 
     private void randomTeleport(Player p) {
