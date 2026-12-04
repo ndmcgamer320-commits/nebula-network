@@ -82,6 +82,7 @@ jobs:
           print("Workflow YAML parsed; extracted only the plugin installer. The Minecraft server-start step will not be executed.")
           PY
 
+          export NEBULA_INSTALLER="$RUNNER_TEMP/nebula-plugin-installer.sh"
           bash -n "$NEBULA_INSTALLER"
           echo "Plugin installer shell syntax is valid."
 
