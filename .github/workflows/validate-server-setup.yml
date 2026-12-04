@@ -75,6 +75,27 @@ jobs:
           if "getEntitiesByClass(Entity.class)" in core_source:
               raise SystemExit("Cleanup must not target every entity type; it must target Villager only.")
 
+          for item in (
+              "rank-command-settings.",
+              "enforceRankCommandToggles",
+              "rankperms", "opslist",
+          ):
+              if item not in core_source and item not in workflow_path.read_text(encoding="utf-8"):
+                  raise SystemExit(f"Rank/ops management validation failed: missing {item}")
+
+          admin_tools_source = Path("NebulaCore/src/main/java/net/nebula/core/NebulaAdminTools.java").read_text(encoding="utf-8")
+          for item in (
+              "openRankSelectMenu", "openRankCommandMenu", "openOpsList",
+              "openAddOpsMenu", "getOperators()", "setOp(add)",
+          ):
+              if item not in admin_tools_source:
+                  raise SystemExit(f"Rank/ops GUI implementation is missing: {item}")
+
+          plugin_yml = Path("NebulaCore/src/main/resources/plugin.yml").read_text(encoding="utf-8")
+          for item in ("  rankperms:", "  opslist:"):
+              if item not in plugin_yml:
+                  raise SystemExit(f"Plugin command registration is missing: {item}")
+
           if "floodgate" in workflow_path.read_text(encoding="utf-8").lower():
               raise SystemExit("Floodgate was found, but it was not requested.")
 
