@@ -13,6 +13,11 @@ depend:
 softdepend:
   - LibsDisguises
   - GrimAC
+  - xMoney
+  - DonutPay
+  - DonutShop
+  - DonutSell
+  - Geyser-Spigot
 commands:
   tpa:
     description: Request to teleport to another player.
