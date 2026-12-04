@@ -229,7 +229,6 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         Player player = e.getPlayer();
         e.setJoinMessage(null);
         applySavedGrimExemption(player);
-        refreshAdminPermissions(player);
         waitForAuthentication(player);
     }
 
