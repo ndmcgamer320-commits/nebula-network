@@ -143,7 +143,7 @@ jobs:
           mkdir -p plugins
           cp NebulaCore/target/NebulaCore-1.0.0.jar plugins/
 
-      - name: Install missing Via plugins (cache after first install)
+      - name: Install missing official compatibility plugins (cache after first install)
         run: |
           set -euo pipefail
           install_modrinth_plugin() {
@@ -167,11 +167,26 @@ jobs:
             fi
             curl -fL --retry 3 "$file_url" -o "$output"
             test -s "$output"
-            echo "Installed $project from its official Modrinth release for Paper 1.21.11."
+            echo "Installed $project from its official Modrinth release."
+          }
+          install_geyser_official() {
+            local project="$1"
+            local output="$2"
+            if [ -s "$output" ]; then
+              echo "Reusing cached $output; no download needed."
+              return
+            fi
+            curl -fL --retry 3 \
+              "https://download.geysermc.org/v2/projects/$project/versions/latest/builds/latest/downloads/spigot" \
+              -o "$output"
+            test -s "$output"
+            echo "Installed official GeyserMC plugin: $output"
           }
           mkdir -p plugins
           install_modrinth_plugin viaversion plugins/ViaVersion.jar
           install_modrinth_plugin viabackwards plugins/ViaBackwards.jar
+          install_geyser_official geyser plugins/Geyser-Spigot.jar
+          install_geyser_official floodgate plugins/floodgate-spigot.jar
 
       - name: Verify cached plugins are present (no automatic downloads)
         run: |
@@ -189,6 +204,8 @@ jobs:
             "plugins/WorldEdit.jar"
             "plugins/ViaVersion.jar"
             "plugins/ViaBackwards.jar"
+            "plugins/Geyser-Spigot.jar"
+            "plugins/floodgate-spigot.jar"
           )
           missing=0
           for jar in "${required_plugins[@]}"; do
