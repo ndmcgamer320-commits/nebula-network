@@ -566,6 +566,7 @@ public final class NebulaAdminTools implements Listener {
         if (clicked == null || clicked.getType().isAir()) return;
 
         if (title.equals(RANK_SELECT_MENU)) {
+            if (event.getRawSlot() == 22) { player.closeInventory(); return; }
             ItemMeta meta = clicked.getItemMeta();
             if (meta != null) {
                 String rank = meta.getPersistentDataContainer().get(rankItemKey, PersistentDataType.STRING);
@@ -575,6 +576,7 @@ public final class NebulaAdminTools implements Listener {
             String rank = rankFromTitle(title);
             int page = menuPage(title, RANK_PERMS_PREFIX + rank + " ");
             if (event.getRawSlot() == 45) openRankCommandMenu(player, rank, page - 1);
+            else if (event.getRawSlot() == 48) player.closeInventory();
             else if (event.getRawSlot() == 49) openRankSelectMenu(player);
             else if (event.getRawSlot() == 53) openRankCommandMenu(player, rank, page + 1);
             else {
@@ -592,6 +594,7 @@ public final class NebulaAdminTools implements Listener {
         } else if (title.startsWith(OPS_LIST_PREFIX)) {
             int page = menuPage(title, OPS_LIST_PREFIX);
             if (event.getRawSlot() == 45) openOpsList(player, page - 1);
+            else if (event.getRawSlot() == 48) player.closeInventory();
             else if (event.getRawSlot() == 49) openAddOpsMenu(player, 0);
             else if (event.getRawSlot() == 53) openOpsList(player, page + 1);
             else {
@@ -606,6 +609,7 @@ public final class NebulaAdminTools implements Listener {
         } else if (title.startsWith(OPS_ADD_PREFIX)) {
             int page = menuPage(title, OPS_ADD_PREFIX);
             if (event.getRawSlot() == 45) openAddOpsMenu(player, page - 1);
+            else if (event.getRawSlot() == 48) player.closeInventory();
             else if (event.getRawSlot() == 49) openOpsList(player, 0);
             else if (event.getRawSlot() == 53) openAddOpsMenu(player, page + 1);
             else {
