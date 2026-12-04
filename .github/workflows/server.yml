@@ -187,7 +187,7 @@ jobs:
           install_modrinth_plugin viabackwards plugins/ViaBackwards.jar
           install_geyser_official geyser plugins/Geyser-Spigot.jar
           install_modrinth_plugin donut-pay plugins/DonutPay.jar
-          install_modrinth_plugin donut-shop plugins/DonutShop.jar
+          install_modrinth_plugin donut-shop-itzbrezz plugins/DonutShop.jar
           install_modrinth_plugin donutsell plugins/DonutSell.jar
 
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
