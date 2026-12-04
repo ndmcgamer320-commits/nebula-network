@@ -1,0 +1,104 @@
+name: Validate Nebula server setup (no server start)
+
+on:
+  push:
+    paths:
+      - ".github/workflows/server.yml"
+      - ".github/workflows/validate-server-setup.yml"
+      - "NebulaCore/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate workflow, plugin installer and NebulaCore
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Extract and syntax-check the real plugin installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y jq unzip python3
+          python3 -m pip install --user PyYAML
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import yaml
+
+          workflow_path = Path(".github/workflows/server.yml")
+          workflow = yaml.load(workflow_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+          jobs = workflow.get("jobs", {})
+          if "server" not in jobs:
+              raise SystemExit("The server job is missing.")
+          steps = jobs["server"].get("steps", [])
+          installer = next(
+              (step for step in steps
+               if step.get("name") == "Install missing official compatibility plugins (cache after first install)"),
+              None,
+          )
+          if not installer or not installer.get("run"):
+              raise SystemExit("The official plugin installer step is missing.")
+
+          script = installer["run"]
+          required = [
+              "donut-pay", "donut-shop", "donutsell",
+              "install_geyser_official geyser plugins/Geyser-Spigot.jar",
+              "xmoney-1.0.1.jar",
+          ]
+          for item in required:
+              if item not in script:
+                  raise SystemExit(f"Installer is missing expected entry: {item}")
+
+          if "floodgate" in workflow_path.read_text(encoding="utf-8").lower():
+              raise SystemExit("Floodgate was found, but it was not requested.")
+
+          server_run = next(
+              (step for step in steps if step.get("name") == "Run Minecraft server and save the active world"),
+              None,
+          )
+          if not server_run:
+              raise SystemExit("Could not locate the server-start step to exclude it from this validation.")
+
+          output = Path(os.environ["RUNNER_TEMP"]) / "nebula-plugin-installer.sh"
+          output.write_text(script, encoding="utf-8")
+          output.chmod(0o700)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"NEBULA_INSTALLER={output}\n")
+          print("Workflow YAML parsed; extracted only the plugin installer. The Minecraft server-start step will not be executed.")
+          PY
+
+          bash -n "$NEBULA_INSTALLER"
+          echo "Plugin installer shell syntax is valid."
+
+      - name: Dry-run the actual plugin installation and config edits
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$NEBULA_INSTALLER"
+          test -s plugins/Geyser-Spigot.jar
+          test -s plugins/DonutPay.jar
+          test -s plugins/DonutShop.jar
+          test -s plugins/DonutSell.jar
+          test -s plugins/xmoney-1.0.1.jar
+          grep -q 'enabled: false' plugins/xMoney/config.yml
+          grep -q 'aliases: \[\]' plugins/xMoney/config.yml
+          grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
+          echo "All requested plugin files downloaded and installer config changes passed."
+
+      - name: Compile NebulaCore
+        run: mvn -B -f NebulaCore/pom.xml clean package
