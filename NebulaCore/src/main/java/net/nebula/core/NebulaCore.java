@@ -1,6 +1,8 @@
 package net.nebula.core;
 
 import java.util.List;
+import org.bukkit.GameRules;
+import org.bukkit.event.world.WorldLoadEvent;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.Random;
@@ -59,6 +61,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     private NebulaAdminTools adminTools;
     private NebulaWorldManager worldManager;
     private final Map<UUID, UUID> lastMessaged = new HashMap<>();
+    private final Map<UUID, UUID> outgoingTpa = new HashMap<>();
+    private final Map<UUID, UUID> incomingTpa = new HashMap<>();
     private File lastSurvivalFile;
     private YamlConfiguration lastSurvival;
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
@@ -67,6 +71,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
+        for (World loadedWorld : Bukkit.getWorlds()) disableLocatorBar(loadedWorld);
         // Multiverse-Core creates and manages a dedicated empty lobby world.
         World lobbyWorld = Bukkit.getWorld("lobby");
         if (lobbyWorld == null) {
@@ -186,6 +191,14 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         lobby=new Location(world,cx+0.5,y+1.0,cz+0.5);
     }
 
+    private void disableLocatorBar(World world) {
+        if (world != null) world.setGameRule(GameRules.LOCATOR_BAR, false);
+    }
+
+    @EventHandler public void onWorldLoad(WorldLoadEvent event) {
+        disableLocatorBar(event.getWorld());
+    }
+
     private void applyLobbyBorder() {
         if (lobby==null||lobby.getWorld()==null) return;
         org.bukkit.WorldBorder border=lobby.getWorld().getWorldBorder();
@@ -300,6 +313,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @EventHandler public void onWorldChange(PlayerChangedWorldEvent e) {
         Player player = e.getPlayer();
+        disableLocatorBar(player.getWorld());
         if (player.getWorld().equals(lobby.getWorld())) {
             Bukkit.getScheduler().runTaskLater(this, () -> {
                 AuthMeApi authMe = AuthMeApi.getInstance();
@@ -354,6 +368,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     }
 
     @EventHandler public void onArenaQuit(PlayerQuitEvent e) {
+        UUID leavingId = e.getPlayer().getUniqueId();
+        UUID pendingTarget = outgoingTpa.remove(leavingId);
+        if (pendingTarget != null) incomingTpa.remove(pendingTarget, leavingId);
+        UUID pendingRequester = incomingTpa.remove(leavingId);
+        if (pendingRequester != null) outgoingTpa.remove(pendingRequester, leavingId);
         PermissionAttachment adminAttachment = adminCommandAttachments.remove(e.getPlayer().getUniqueId());
         if (adminAttachment != null) e.getPlayer().removeAttachment(adminAttachment);
         saveSurvivalLocation(e.getPlayer(), e.getPlayer().getWorld());
@@ -788,6 +807,153 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     }
 
 
+    private boolean handleTpaCommand(CommandSender sender, String commandName, String[] args) {
+        if (!(sender instanceof Player player)) { sender.sendMessage("Players only."); return true; }
+        UUID id = player.getUniqueId();
+        switch (commandName) {
+            case "tpa" -> {
+                if (args.length != 1) { player.sendMessage(PREFIX + "Usage: /tpa <player>"); return true; }
+                Player target = Bukkit.getPlayerExact(args[0]);
+                if (target == null || target.equals(player)) { player.sendMessage(PREFIX + "That player is not online."); return true; }
+                if (!isSurvivalWorld(player.getWorld()) || !isSurvivalWorld(target.getWorld())
+                        || !player.getWorld().equals(target.getWorld())) {
+                    player.sendMessage(PREFIX + "TPA is available between players in the same Survival world only.");
+                    return true;
+                }
+                UUID previous = outgoingTpa.put(id, target.getUniqueId());
+                if (previous != null) incomingTpa.remove(previous, id);
+                incomingTpa.put(target.getUniqueId(), id);
+                player.sendMessage(PREFIX + "Teleport request sent to " + target.getName() + ". Expires in 60 seconds.");
+                target.sendMessage(PREFIX + player.getName() + " wants to teleport to you. Use /tpaccept or /tpdeny.");
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (outgoingTpa.remove(id, target.getUniqueId())) {
+                        incomingTpa.remove(target.getUniqueId(), id);
+                        Player requester = Bukkit.getPlayer(id);
+                        if (requester != null) requester.sendMessage(PREFIX + "Your TPA request expired.");
+                        Player receiver = Bukkit.getPlayer(target.getUniqueId());
+                        if (receiver != null) receiver.sendMessage(PREFIX + "The TPA request from " + player.getName() + " expired.");
+                    }
+                }, 1200L);
+                return true;
+            }
+            case "tpaccept", "tpdeny" -> {
+                UUID requesterId = args.length == 0 ? incomingTpa.get(id) : null;
+                if (args.length > 0) {
+                    Player requester = Bukkit.getPlayerExact(args[0]);
+                    if (requester != null && incomingTpa.getOrDefault(id, new UUID(0, 0)).equals(requester.getUniqueId()))
+                        requesterId = requester.getUniqueId();
+                }
+                if (requesterId == null || !id.equals(incomingTpa.get(requesterId)) && !requesterId.equals(incomingTpa.get(id))) {
+                    // incomingTpa is target -> requester; validate using the stored target below.
+                    requesterId = incomingTpa.get(id);
+                }
+                if (requesterId == null) { player.sendMessage(PREFIX + "You have no pending TPA requests."); return true; }
+                Player requester = Bukkit.getPlayer(requesterId);
+                if (requester == null || !outgoingTpa.getOrDefault(requesterId, new UUID(0, 0)).equals(id)) {
+                    incomingTpa.remove(id);
+                    player.sendMessage(PREFIX + "That request is no longer valid.");
+                    return true;
+                }
+                incomingTpa.remove(id, requesterId);
+                outgoingTpa.remove(requesterId, id);
+                if (commandName.equals("tpdeny")) {
+                    requester.sendMessage(PREFIX + player.getName() + " denied your teleport request.");
+                    player.sendMessage(PREFIX + "TPA request denied.");
+                } else if (!requester.getWorld().equals(player.getWorld()) || !isSurvivalWorld(player.getWorld())) {
+                    requester.sendMessage(PREFIX + "You must both be in the same Survival world.");
+                    player.sendMessage(PREFIX + "You must both be in the same Survival world.");
+                } else {
+                    requester.teleport(player.getLocation());
+                    requester.sendMessage(PREFIX + "Teleported to " + player.getName() + ".");
+                    player.sendMessage(PREFIX + requester.getName() + " teleported to you.");
+                }
+                return true;
+            }
+            case "tpacancel" -> {
+                UUID targetId = outgoingTpa.remove(id);
+                if (targetId == null) player.sendMessage(PREFIX + "You have no outgoing TPA request.");
+                else {
+                    incomingTpa.remove(targetId, id);
+                    player.sendMessage(PREFIX + "TPA request cancelled.");
+                    Player target = Bukkit.getPlayer(targetId);
+                    if (target != null) target.sendMessage(PREFIX + player.getName() + " cancelled their TPA request.");
+                }
+                return true;
+            }
+            default -> { return false; }
+        }
+    }
+
+    private boolean handleHomeCommand(Player player, String commandName, String[] args) {
+        if (!isSurvivalWorld(player.getWorld())) {
+            player.sendMessage(PREFIX + "Homes can only be used in Survival worlds.");
+            return true;
+        }
+        String base = "homes." + player.getUniqueId();
+        switch (commandName) {
+            case "sethome" -> {
+                String name = args.length == 0 ? "home" : args[0].toLowerCase(java.util.Locale.ROOT);
+                if (!name.matches("[a-z0-9_-]{1,16}")) {
+                    player.sendMessage(PREFIX + "Home names may use letters, numbers, _ and - (max 16).");
+                    return true;
+                }
+                if (!getConfig().contains(base + "." + name) && getConfig().getConfigurationSection(base) != null
+                        && getConfig().getConfigurationSection(base).getKeys(false).size() >= 3) {
+                    player.sendMessage(PREFIX + "You can save up to 3 homes.");
+                    return true;
+                }
+                Location loc = player.getLocation();
+                String path = base + "." + name;
+                getConfig().set(path + ".world", loc.getWorld().getName());
+                getConfig().set(path + ".x", loc.getX());
+                getConfig().set(path + ".y", loc.getY());
+                getConfig().set(path + ".z", loc.getZ());
+                getConfig().set(path + ".yaw", loc.getYaw());
+                getConfig().set(path + ".pitch", loc.getPitch());
+                saveConfig();
+                player.sendMessage(PREFIX + "Home '" + name + "' saved.");
+                return true;
+            }
+            case "home" -> {
+                String name = args.length == 0 ? "home" : args[0].toLowerCase(java.util.Locale.ROOT);
+                String path = base + "." + name;
+                if (!getConfig().contains(path + ".world")) {
+                    player.sendMessage(PREFIX + "Home '" + name + "' was not found. Use /homes.");
+                    return true;
+                }
+                World targetWorld = Bukkit.getWorld(getConfig().getString(path + ".world", ""));
+                if (targetWorld == null || !isSurvivalWorld(targetWorld)) {
+                    player.sendMessage(PREFIX + "That home's Survival world is not currently loaded.");
+                    return true;
+                }
+                Location destination = new Location(targetWorld, getConfig().getDouble(path + ".x"),
+                        getConfig().getDouble(path + ".y"), getConfig().getDouble(path + ".z"),
+                        (float) getConfig().getDouble(path + ".yaw"), (float) getConfig().getDouble(path + ".pitch"));
+                player.teleport(destination);
+                player.sendMessage(PREFIX + "Teleported to home '" + name + "'.");
+                return true;
+            }
+            case "delhome" -> {
+                if (args.length != 1) { player.sendMessage(PREFIX + "Usage: /delhome <name>"); return true; }
+                String path = base + "." + args[0].toLowerCase(java.util.Locale.ROOT);
+                if (!getConfig().contains(path)) player.sendMessage(PREFIX + "That home does not exist.");
+                else {
+                    getConfig().set(path, null);
+                    saveConfig();
+                    player.sendMessage(PREFIX + "Home deleted.");
+                }
+                return true;
+            }
+            case "homes" -> {
+                var section = getConfig().getConfigurationSection(base);
+                if (section == null || section.getKeys(false).isEmpty()) player.sendMessage(PREFIX + "You have no homes. Use /sethome.");
+                else player.sendMessage(PREFIX + "Your homes: " + String.join(", ", section.getKeys(false)));
+                return true;
+            }
+            default -> { return false; }
+        }
+    }
+
     private boolean handlePrivateMessage(CommandSender sender, String commandName, String[] args) {
         if (!(sender instanceof Player from)) {
             sender.sendMessage("Players only.");
@@ -964,6 +1130,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         }
         if (worldManager != null && commandName.equals("world")) return worldManager.handleCommand(sender, command, args);
         if (java.util.Set.of("msg", "reply").contains(commandName)) return handlePrivateMessage(sender, commandName, args);
+        if (java.util.Set.of("tpa", "tpaccept", "tpdeny", "tpacancel").contains(commandName)) return handleTpaCommand(sender, commandName, args);
+        if (java.util.Set.of("sethome", "home", "delhome", "homes").contains(commandName)) {
+            if (sender instanceof Player player) return handleHomeCommand(player, commandName, args);
+            sender.sendMessage("Players only."); return true;
+        }
         if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
         if (commandName.equals("nbstatus")) return handleNbStatusCommand(sender);
         if (commandName.equals("nbinspect")) return handleNbInspectCommand(sender, args);
