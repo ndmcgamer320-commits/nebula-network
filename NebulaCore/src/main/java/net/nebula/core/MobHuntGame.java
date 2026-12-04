@@ -474,7 +474,7 @@ public final class MobHuntGame implements Listener {
                         }
                     }
                 }
-                updateHunterCompass(active);
+                if (active.secondsLeft <= 30) updateHunterCompass(active);
                 updateProximityWarnings(active);
                 updateAntiCamping(active);
                 updateLastHiderMode(active);
@@ -505,9 +505,7 @@ public final class MobHuntGame implements Listener {
     }
 
     private void giveHunterBaseKit(Player player) {
-        player.getInventory().setItem(0, named(Material.COMPASS, ChatColor.AQUA + "Hider Tracker",
-                "Points toward the nearest hider"));
-        player.getInventory().setItem(1, new ItemStack(Material.IRON_AXE));
+        player.getInventory().setItem(0, new ItemStack(Material.IRON_AXE));
         player.getInventory().setItem(7, new ItemStack(Material.ENDER_PEARL, 3));
         player.getInventory().setItem(8, new ItemStack(Material.COOKED_BEEF, 5));
     }
@@ -1080,7 +1078,10 @@ public final class MobHuntGame implements Listener {
 
     private void updateHunterCompass(Match active) {
         Player hunter = Bukkit.getPlayer(active.hunter);
-        if (hunter == null || !hunter.isOnline() || !hunter.getWorld().equals(world)) return;
+        if (hunter == null || !hunter.isOnline() || !hunter.getWorld().equals(world) || active.secondsLeft > 30) return;
+        ItemStack tracker = named(Material.COMPASS, ChatColor.AQUA + "Hider Tracker",
+                "Points toward the nearest hider • Final 30 seconds");
+        hunter.getInventory().setItem(0, tracker);
         Player nearest = null;
         double distance = Double.MAX_VALUE;
         for (UUID id : active.aliveHiders) {
