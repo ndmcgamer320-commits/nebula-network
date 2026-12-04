@@ -214,29 +214,30 @@ jobs:
           from pathlib import Path
           path = Path("plugins/xMoney/config.yml")
           lines = path.read_text(encoding="utf-8").splitlines()
-          in_commands = False
+          commands_indent = None
           current = None
           changed_pay = False
           changed_balance = False
           for i, line in enumerate(lines):
               stripped = line.strip()
               indent = len(line) - len(line.lstrip(" "))
-              if stripped == "commands:" and indent == 4:
-                  in_commands = True
+              if stripped == "commands:":
+                  commands_indent = indent
                   current = None
                   continue
-              if in_commands and stripped and indent < 4:
-                  in_commands = False
-                  current = None
-              if not in_commands:
+              if commands_indent is None:
                   continue
-              if indent == 6 and stripped.endswith(":"):
+              if stripped and indent <= commands_indent:
+                  commands_indent = None
+                  current = None
+                  continue
+              if indent == commands_indent + 2 and stripped.endswith(":"):
                   current = stripped[:-1]
-              elif indent == 8 and current == "pay" and stripped == "enabled: true":
-                  lines[i] = "        enabled: false"
+              elif indent == commands_indent + 4 and current == "pay" and stripped == "enabled: true":
+                  lines[i] = " " * (commands_indent + 4) + "enabled: false"
                   changed_pay = True
-              elif indent == 8 and current == "balance" and stripped.startswith("aliases:"):
-                  lines[i] = "        aliases: []"
+              elif indent == commands_indent + 4 and current == "balance" and stripped.startswith("aliases:"):
+                  lines[i] = " " * (commands_indent + 4) + "aliases: []"
                   changed_balance = True
           if not changed_pay or not changed_balance:
               raise SystemExit("Could not safely disable xMoney /pay and its /bal alias; refusing to start.")
