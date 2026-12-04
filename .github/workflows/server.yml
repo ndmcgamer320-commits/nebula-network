@@ -143,6 +143,37 @@ jobs:
           mkdir -p plugins
           cp NebulaCore/target/NebulaCore-1.0.0.jar plugins/
 
+      - name: Install missing Via plugins (cache after first install)
+        run: |
+          set -euo pipefail
+          install_modrinth_plugin() {
+            local project="$1"
+            local output="$2"
+            if [ -s "$output" ]; then
+              echo "Reusing cached $output; no download needed."
+              return
+            fi
+            local versions version file_url
+            versions=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" \\
+              "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%221.21.11%22%5D&loaders=%5B%22paper%22%5D")
+            version=$(echo "$versions" | jq -c 'first(.[] | select(.version_type == "release"))')
+            if [ -z "$version" ] || [ "$version" = "null" ]; then
+              echo "::error::No stable Paper build for Minecraft 1.21.11 was found for $project."
+              exit 1
+            fi
+            file_url=$(echo "$version" | jq -r '(.files | map(select(.primary == true)) | .[0].url) // .files[0].url // empty')
+            if [ -z "$file_url" ]; then
+              echo "::error::No downloadable JAR was listed for $project."
+              exit 1
+            fi
+            curl -fL --retry 3 "$file_url" -o "$output"
+            test -s "$output"
+            echo "Installed $project from its official Modrinth release for Paper 1.21.11."
+          }
+          mkdir -p plugins
+          install_modrinth_plugin viaversion plugins/ViaVersion.jar
+          install_modrinth_plugin viabackwards plugins/ViaBackwards.jar
+
       - name: Verify cached plugins are present (no automatic downloads)
         run: |
           set -euo pipefail
@@ -157,6 +188,8 @@ jobs:
             "plugins/GrimAC.jar"
             "plugins/SimpleVoiceChat-Paper.jar"
             "plugins/WorldEdit.jar"
+            "plugins/ViaVersion.jar"
+            "plugins/ViaBackwards.jar"
           )
           missing=0
           for jar in "${required_plugins[@]}"; do
