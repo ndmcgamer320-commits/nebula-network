@@ -22,6 +22,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -243,8 +244,23 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     @EventHandler public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
         e.setJoinMessage(null);
+        // Remove only ordinary Villager entities from the dedicated lobby world.
+        // Citizens player NPCs are PLAYER entities and are never touched here.
+        removeLobbyVillagers();
         applySavedGrimExemption(player);
         waitForAuthentication(player);
+    }
+
+    private void removeLobbyVillagers() {
+        if (lobby == null || lobby.getWorld() == null) return;
+        int removed = 0;
+        for (Villager villager : lobby.getWorld().getEntitiesByClass(Villager.class)) {
+            villager.remove();
+            removed++;
+        }
+        if (removed > 0) {
+            getLogger().info("Removed " + removed + " villager(s) from the lobby after a player joined.");
+        }
     }
 
     private void waitForAuthentication(Player player) {
