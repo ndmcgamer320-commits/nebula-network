@@ -64,6 +64,17 @@ jobs:
               if item not in script:
                   raise SystemExit(f"Installer is missing expected entry: {item}")
 
+          core_source = Path("NebulaCore/src/main/java/net/nebula/core/NebulaCore.java").read_text(encoding="utf-8")
+          for item in (
+              "import org.bukkit.entity.Villager;",
+              "removeLobbyVillagers();",
+              "getEntitiesByClass(Villager.class)",
+          ):
+              if item not in core_source:
+                  raise SystemExit(f"Lobby villager cleanup is missing: {item}")
+          if "getEntitiesByClass(Entity.class)" in core_source:
+              raise SystemExit("Cleanup must not target every entity type; it must target Villager only.")
+
           if "floodgate" in workflow_path.read_text(encoding="utf-8").lower():
               raise SystemExit("Floodgate was found, but it was not requested.")
 
