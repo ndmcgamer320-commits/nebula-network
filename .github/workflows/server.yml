@@ -154,8 +154,7 @@ jobs:
               return
             fi
             local versions version file_url
-            versions=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" \\
-              "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%221.21.11%22%5D&loaders=%5B%22paper%22%5D")
+            versions=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%221.21.11%22%5D&loaders=%5B%22paper%22%5D")
             version=$(echo "$versions" | jq -c 'first(.[] | select(.version_type == "release"))')
             if [ -z "$version" ] || [ "$version" = "null" ]; then
               echo "::error::No stable Paper build for Minecraft 1.21.11 was found for $project."
