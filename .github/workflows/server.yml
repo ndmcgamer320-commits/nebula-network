@@ -202,7 +202,62 @@ jobs:
 
           # Seed xMoney's default config, then leave /pay to DonutPay and /bal to DonutPay.
           mkdir -p plugins/xMoney
-          xmoney_config_entry=$(unzip -Z1 plugins/xmoney-1.0.1.jar | grep -E '(^|/)config.yml
+          xmoney_config_entry=$(unzip -Z1 plugins/xmoney-1.0.1.jar | grep -E '(^|/)config.yml$' | head -n 1 || true)
+          if [ -z "$xmoney_config_entry" ]; then
+            echo "::error::Could not find xMoney's default config.yml in its official JAR."
+            exit 1
+          fi
+          if [ ! -s plugins/xMoney/config.yml ]; then
+            unzip -p plugins/xmoney-1.0.1.jar "$xmoney_config_entry" > plugins/xMoney/config.yml
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("plugins/xMoney/config.yml")
+          lines = path.read_text(encoding="utf-8").splitlines()
+          in_commands = False
+          current = None
+          changed_pay = False
+          changed_balance = False
+          for i, line in enumerate(lines):
+              stripped = line.strip()
+              indent = len(line) - len(line.lstrip(" "))
+              if stripped == "commands:" and indent == 4:
+                  in_commands = True
+                  current = None
+                  continue
+              if in_commands and stripped and indent < 4:
+                  in_commands = False
+                  current = None
+              if not in_commands:
+                  continue
+              if indent == 6 and stripped.endswith(":"):
+                  current = stripped[:-1]
+              elif indent == 8 and current == "pay" and stripped == "enabled: true":
+                  lines[i] = "        enabled: false"
+                  changed_pay = True
+              elif indent == 8 and current == "balance" and stripped.startswith("aliases:"):
+                  lines[i] = "        aliases: []"
+                  changed_balance = True
+          if not changed_pay or not changed_balance:
+              raise SystemExit("Could not safely disable xMoney /pay and its /bal alias; refusing to start.")
+          path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+          # DonutShop owns /sell. Rename DonutSell's menu command to /sellitems.
+          mkdir -p plugins/DonutSell/guis
+          sell_config_entry=$(unzip -Z1 plugins/DonutSell.jar | grep -E '(^|/)guis/sell.yml$' | head -n 1 || true)
+          if [ -z "$sell_config_entry" ]; then
+            echo "::error::Could not find DonutSell's default guis/sell.yml in its official JAR."
+            exit 1
+          fi
+          if [ ! -s plugins/DonutSell/guis/sell.yml ]; then
+            unzip -p plugins/DonutSell.jar "$sell_config_entry" > plugins/DonutSell/guis/sell.yml
+          fi
+          sed -i -E 's/^command:[[:space:]]*"sell"$/command: "sellitems"/' plugins/DonutSell/guis/sell.yml
+          grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml || {
+            echo "::error::Could not rename DonutSell command safely."
+            exit 1
+          }
 
       - name: Verify cached plugins are present (no automatic downloads)
         run: |
