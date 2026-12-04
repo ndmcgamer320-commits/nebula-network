@@ -12,6 +12,9 @@ import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.help.HelpTopic;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.*;
@@ -27,11 +30,20 @@ public final class NebulaAdminTools implements Listener {
     private static final String PLAYER_LIST = ChatColor.DARK_PURPLE + "SELECT PLAYER";
     private static final String WORLDS_MENU = ChatColor.DARK_PURPLE + "ADMIN WORLDS";
     private static final String PILLARS_MENU = ChatColor.DARK_PURPLE + "LUCKY PILLARS SETUP";
+    private static final String RANK_SELECT_MENU = "RANK PERMISSIONS";
+    private static final String RANK_PERMS_PREFIX = "RANKPERMS ";
+    private static final String OPS_LIST_PREFIX = "OPS LIST ";
+    private static final String OPS_ADD_PREFIX = "OPS ADD ";
+    private static final List<String> NETWORK_RANKS = List.of("OWNER", "ADMIN", "MVP", "VIP", "FRIENDS", "MEMBER");
+    private static final int PAGE_SIZE = 45;
     private final JavaPlugin plugin;
     private final File statsFile;
     private final NamespacedKey playerKey;
     private final NamespacedKey displayKey;
     private final NamespacedKey displayTypeKey;
+    private final NamespacedKey rankItemKey;
+    private final NamespacedKey commandItemKey;
+    private final NamespacedKey opsPlayerKey;
     private final Set<UUID> arenaEditors = new HashSet<>();
     private final Set<UUID> lobbyFlyGranted = new HashSet<>();
 
@@ -41,6 +53,9 @@ public final class NebulaAdminTools implements Listener {
         this.playerKey = new NamespacedKey(plugin, "admin_player_uuid");
         this.displayKey = new NamespacedKey(plugin, "admin_display");
         this.displayTypeKey = new NamespacedKey(plugin, "admin_display_type");
+        this.rankItemKey = new NamespacedKey(plugin, "rankperms_rank");
+        this.commandItemKey = new NamespacedKey(plugin, "rankperms_command");
+        this.opsPlayerKey = new NamespacedKey(plugin, "opslist_player_uuid");
     }
 
     public void enable() {
@@ -63,6 +78,18 @@ public final class NebulaAdminTools implements Listener {
     public boolean handleCommand(CommandSender sender, Command command, String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
         switch (name) {
+            case "rankperms" -> {
+                if (!requireOwner(sender)) return true;
+                if (!(sender instanceof Player player)) { sender.sendMessage("Players only."); return true; }
+                openRankSelectMenu(player);
+                return true;
+            }
+            case "opslist" -> {
+                if (!requireOwner(sender)) return true;
+                if (!(sender instanceof Player player)) { sender.sendMessage("Players only."); return true; }
+                openOpsList(player, 0);
+                return true;
+            }
             case "adminmenu" -> {
                 if (!requireAdmin(sender)) return true;
                 if (!(sender instanceof Player player)) { sender.sendMessage("Players only."); return true; }
@@ -162,6 +189,199 @@ public final class NebulaAdminTools implements Listener {
         meta.setLore(Arrays.stream(lore).map(line -> ChatColor.GRAY + line).toList());
         stack.setItemMeta(meta);
         return stack;
+    }
+
+
+    private boolean isOwner(CommandSender sender) {
+        if (!(sender instanceof Player player)) return true; // console is trusted
+        return player.hasPermission("nebulacore.owner")
+                || "OWNER".equalsIgnoreCase(plugin.getConfig().getString("ranks." + player.getUniqueId(), "MEMBER"));
+    }
+
+    private boolean requireOwner(CommandSender sender) {
+        if (isOwner(sender)) return true;
+        sender.sendMessage(PREFIX + ChatColor.RED + "Only the Owner can manage rank permissions and operators.");
+        return false;
+    }
+
+    private ItemStack taggedItem(Material material, String title, NamespacedKey key, String value, String... lore) {
+        ItemStack stack = item(material, title, lore);
+        ItemMeta meta = stack.getItemMeta();
+        meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, value);
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    private void openRankSelectMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, RANK_SELECT_MENU);
+        Material[] icons = {Material.GOLD_BLOCK, Material.REDSTONE_BLOCK, Material.AMETHYST_SHARD,
+                Material.DIAMOND, Material.EMERALD, Material.IRON_INGOT};
+        int[] slots = {10, 11, 12, 14, 15, 16};
+        for (int i = 0; i < NETWORK_RANKS.size(); i++) {
+            String rank = NETWORK_RANKS.get(i);
+            inv.setItem(slots[i], taggedItem(icons[i], rank, rankItemKey, rank,
+                    "Click to edit this rank's command access."));
+        }
+        inv.setItem(22, item(Material.BARRIER, "Close"));
+        player.openInventory(inv);
+    }
+
+    private List<String> availableCommandRoots() {
+        Set<String> roots = new TreeSet<>();
+        for (HelpTopic topic : Bukkit.getHelpMap().getHelpTopics()) {
+            addCommandRoot(roots, topic.getName());
+        }
+        for (org.bukkit.plugin.Plugin installed : Bukkit.getPluginManager().getPlugins()) {
+            Map<String, Map<String, Object>> commands = installed.getDescription().getCommands();
+            if (commands == null) continue;
+            for (Map.Entry<String, Map<String, Object>> entry : commands.entrySet()) {
+                addCommandRoot(roots, entry.getKey());
+                Object aliases = entry.getValue() == null ? null : entry.getValue().get("aliases");
+                if (aliases instanceof List<?> list) {
+                    for (Object alias : list) if (alias != null) addCommandRoot(roots, alias.toString());
+                } else if (aliases instanceof String aliasText) {
+                    for (String alias : aliasText.split(",")) addCommandRoot(roots, alias);
+                }
+            }
+        }
+        return List.copyOf(roots);
+    }
+
+    private void addCommandRoot(Set<String> roots, String raw) {
+        if (raw == null) return;
+        String root = raw.trim().toLowerCase(Locale.ROOT);
+        if (root.startsWith("/")) root = root.substring(1);
+        root = root.split("\\s+", 2)[0];
+        int namespace = root.lastIndexOf(':');
+        if (namespace >= 0) root = root.substring(namespace + 1);
+        if (root.matches("[a-z0-9_-]{1,48}")) roots.add(root);
+    }
+
+    private boolean isRankCommandEnabled(String rank, String command) {
+        return plugin.getConfig().getBoolean("rank-command-settings." + rank + "." + command, true);
+    }
+
+    private void setRankCommandEnabled(String rank, String command, boolean enabled) {
+        plugin.getConfig().set("rank-command-settings." + rank + "." + command, enabled);
+        plugin.saveConfig();
+    }
+
+    private void openRankCommandMenu(Player player, String rank, int requestedPage) {
+        List<String> commands = availableCommandRoots();
+        int pages = Math.max(1, (commands.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, pages - 1));
+        Inventory inv = Bukkit.createInventory(null, 54, RANK_PERMS_PREFIX + rank + " " + (page + 1));
+        int start = page * PAGE_SIZE;
+        int end = Math.min(commands.size(), start + PAGE_SIZE);
+        for (int index = start; index < end; index++) {
+            String command = commands.get(index);
+            boolean enabled = isRankCommandEnabled(rank, command);
+            inv.setItem(index - start, taggedItem(enabled ? Material.LIME_DYE : Material.REDSTONE,
+                    "/" + command + (enabled ? " [ON]" : " [OFF]"), commandItemKey, command,
+                    enabled ? "Allowed by this rank's command filter." : "Blocked for this rank.",
+                    "Click to toggle."));
+        }
+        if (page > 0) inv.setItem(45, item(Material.ARROW, "Previous page"));
+        inv.setItem(48, item(Material.BARRIER, "Close"));
+        inv.setItem(49, item(Material.BOOK, "Back to ranks", "Choose another rank."));
+        inv.setItem(50, item(Material.PAPER, "Page " + (page + 1) + "/" + pages,
+                commands.size() + " command roots found."));
+        if (page + 1 < pages) inv.setItem(53, item(Material.ARROW, "Next page"));
+        player.openInventory(inv);
+    }
+
+    private List<OfflinePlayer> operators() {
+        return Bukkit.getOperators().stream()
+                .sorted(Comparator.comparing(p -> Optional.ofNullable(p.getName()).orElse("").toLowerCase(Locale.ROOT)))
+                .toList();
+    }
+
+    private List<OfflinePlayer> availablePlayersToOp() {
+        return Arrays.stream(Bukkit.getOfflinePlayers())
+                .filter(p -> p.getName() != null && !p.isOp())
+                .sorted(Comparator.comparing(p -> p.getName().toLowerCase(Locale.ROOT)))
+                .toList();
+    }
+
+    private ItemStack offlinePlayerItem(OfflinePlayer target, boolean operator) {
+        ItemStack stack = new ItemStack(Material.PLAYER_HEAD);
+        SkullMeta meta = (SkullMeta) stack.getItemMeta();
+        meta.setOwningPlayer(target);
+        String name = Optional.ofNullable(target.getName()).orElse(target.getUniqueId().toString());
+        meta.setDisplayName((operator ? ChatColor.GREEN : ChatColor.AQUA) + name
+                + (operator ? ChatColor.GREEN + " [OP]" : ""));
+        meta.setLore(List.of(ChatColor.GRAY + (operator ? "Click to remove operator access." : "Click to grant operator access.")));
+        meta.getPersistentDataContainer().set(opsPlayerKey, PersistentDataType.STRING, target.getUniqueId().toString());
+        stack.setItemMeta(meta);
+        return stack;
+    }
+
+    private void openOpsList(Player player, int requestedPage) {
+        List<OfflinePlayer> ops = operators();
+        int pages = Math.max(1, (ops.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, pages - 1));
+        Inventory inv = Bukkit.createInventory(null, 54, OPS_LIST_PREFIX + (page + 1));
+        int start = page * PAGE_SIZE;
+        int end = Math.min(ops.size(), start + PAGE_SIZE);
+        for (int index = start; index < end; index++) {
+            inv.setItem(index - start, offlinePlayerItem(ops.get(index), true));
+        }
+        if (ops.isEmpty()) inv.setItem(22, item(Material.BARRIER, "No operators found"));
+        if (page > 0) inv.setItem(45, item(Material.ARROW, "Previous page"));
+        inv.setItem(48, item(Material.BARRIER, "Close"));
+        inv.setItem(49, item(Material.EMERALD, "Add operator", "Choose a known player to grant OP."));
+        inv.setItem(50, item(Material.PAPER, "Page " + (page + 1) + "/" + pages,
+                ops.size() + " current operators."));
+        if (page + 1 < pages) inv.setItem(53, item(Material.ARROW, "Next page"));
+        player.openInventory(inv);
+    }
+
+    private void openAddOpsMenu(Player player, int requestedPage) {
+        List<OfflinePlayer> candidates = availablePlayersToOp();
+        int pages = Math.max(1, (candidates.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int page = Math.max(0, Math.min(requestedPage, pages - 1));
+        Inventory inv = Bukkit.createInventory(null, 54, OPS_ADD_PREFIX + (page + 1));
+        int start = page * PAGE_SIZE;
+        int end = Math.min(candidates.size(), start + PAGE_SIZE);
+        for (int index = start; index < end; index++) {
+            inv.setItem(index - start, offlinePlayerItem(candidates.get(index), false));
+        }
+        if (candidates.isEmpty()) inv.setItem(22, item(Material.BARRIER, "No non-operator players found"));
+        if (page > 0) inv.setItem(45, item(Material.ARROW, "Previous page"));
+        inv.setItem(48, item(Material.BARRIER, "Close"));
+        inv.setItem(49, item(Material.ARROW, "Back to operator list"));
+        inv.setItem(50, item(Material.PAPER, "Page " + (page + 1) + "/" + pages,
+                candidates.size() + " known players available."));
+        if (page + 1 < pages) inv.setItem(53, item(Material.ARROW, "Next page"));
+        player.openInventory(inv);
+    }
+
+    private int menuPage(String title, String prefix) {
+        try {
+            return Math.max(0, Integer.parseInt(title.substring(prefix.length()).trim()) - 1);
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    private String rankFromTitle(String title) {
+        String[] parts = title.split(" ");
+        return parts.length >= 3 ? parts[1].toUpperCase(Locale.ROOT) : "MEMBER";
+    }
+
+    private void toggleOperator(Player viewer, UUID id, boolean add, int page) {
+        OfflinePlayer target = Bukkit.getOfflinePlayer(id);
+        target.setOp(add);
+        Player online = Bukkit.getPlayer(id);
+        String name = Optional.ofNullable(target.getName()).orElse(id.toString());
+        if (online != null) {
+            online.sendMessage(PREFIX + (add
+                    ? ChatColor.GREEN + "You have been granted operator access."
+                    : ChatColor.YELLOW + "Your operator access has been removed."));
+        }
+        viewer.sendMessage(PREFIX + (add ? ChatColor.GREEN + "Added " : ChatColor.YELLOW + "Removed ")
+                + name + (add ? " to the operator list." : " from the operator list."));
+        openOpsList(viewer, page);
     }
 
     private void openAdminMenu(Player player) {
@@ -331,11 +551,73 @@ public final class NebulaAdminTools implements Listener {
     public void onMenuClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         String title = event.getView().getTitle();
-        if (!Set.of(ADMIN_MENU, PLAYER_LIST, PLAYER_MENU, WORLDS_MENU, PILLARS_MENU).contains(title)) return;
+        boolean rankMenu = title.equals(RANK_SELECT_MENU) || title.startsWith(RANK_PERMS_PREFIX);
+        boolean opsMenu = title.startsWith(OPS_LIST_PREFIX) || title.startsWith(OPS_ADD_PREFIX);
+        if (!rankMenu && !opsMenu
+                && !Set.of(ADMIN_MENU, PLAYER_LIST, PLAYER_MENU, WORLDS_MENU, PILLARS_MENU).contains(title)) return;
         event.setCancelled(true);
+        if ((rankMenu || opsMenu) && !isOwner(player)) {
+            player.closeInventory();
+            player.sendMessage(PREFIX + ChatColor.RED + "Only the Owner can manage rank permissions and operators.");
+            return;
+        }
+        if (event.getRawSlot() < 0 || event.getRawSlot() >= event.getView().getTopInventory().getSize()) return;
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType().isAir()) return;
-        if (title.equals(ADMIN_MENU)) {
+
+        if (title.equals(RANK_SELECT_MENU)) {
+            ItemMeta meta = clicked.getItemMeta();
+            if (meta != null) {
+                String rank = meta.getPersistentDataContainer().get(rankItemKey, PersistentDataType.STRING);
+                if (rank != null && NETWORK_RANKS.contains(rank)) openRankCommandMenu(player, rank, 0);
+            }
+        } else if (title.startsWith(RANK_PERMS_PREFIX)) {
+            String rank = rankFromTitle(title);
+            int page = menuPage(title, RANK_PERMS_PREFIX + rank + " ");
+            if (event.getRawSlot() == 45) openRankCommandMenu(player, rank, page - 1);
+            else if (event.getRawSlot() == 49) openRankSelectMenu(player);
+            else if (event.getRawSlot() == 53) openRankCommandMenu(player, rank, page + 1);
+            else {
+                ItemMeta meta = clicked.getItemMeta();
+                String commandRoot = meta == null ? null
+                        : meta.getPersistentDataContainer().get(commandItemKey, PersistentDataType.STRING);
+                if (commandRoot != null) {
+                    boolean enabled = !isRankCommandEnabled(rank, commandRoot);
+                    setRankCommandEnabled(rank, commandRoot, enabled);
+                    player.sendMessage(PREFIX + (enabled ? ChatColor.GREEN + "Enabled " : ChatColor.YELLOW + "Disabled ")
+                            + "/" + commandRoot + " for " + rank + ".");
+                    openRankCommandMenu(player, rank, page);
+                }
+            }
+        } else if (title.startsWith(OPS_LIST_PREFIX)) {
+            int page = menuPage(title, OPS_LIST_PREFIX);
+            if (event.getRawSlot() == 45) openOpsList(player, page - 1);
+            else if (event.getRawSlot() == 49) openAddOpsMenu(player, 0);
+            else if (event.getRawSlot() == 53) openOpsList(player, page + 1);
+            else {
+                ItemMeta meta = clicked.getItemMeta();
+                String rawId = meta == null ? null
+                        : meta.getPersistentDataContainer().get(opsPlayerKey, PersistentDataType.STRING);
+                if (rawId != null) {
+                    try { toggleOperator(player, UUID.fromString(rawId), false, page); }
+                    catch (IllegalArgumentException ignored) { player.sendMessage(PREFIX + ChatColor.RED + "Invalid operator entry."); }
+                }
+            }
+        } else if (title.startsWith(OPS_ADD_PREFIX)) {
+            int page = menuPage(title, OPS_ADD_PREFIX);
+            if (event.getRawSlot() == 45) openAddOpsMenu(player, page - 1);
+            else if (event.getRawSlot() == 49) openOpsList(player, 0);
+            else if (event.getRawSlot() == 53) openAddOpsMenu(player, page + 1);
+            else {
+                ItemMeta meta = clicked.getItemMeta();
+                String rawId = meta == null ? null
+                        : meta.getPersistentDataContainer().get(opsPlayerKey, PersistentDataType.STRING);
+                if (rawId != null) {
+                    try { toggleOperator(player, UUID.fromString(rawId), true, 0); }
+                    catch (IllegalArgumentException ignored) { player.sendMessage(PREFIX + ChatColor.RED + "Invalid player entry."); }
+                }
+            }
+        } else if (title.equals(ADMIN_MENU)) {
             switch (event.getRawSlot()) {
                 case 10 -> openPlayerList(player);
                 case 12 -> openWorldMenu(player);
@@ -363,6 +645,15 @@ public final class NebulaAdminTools implements Listener {
             player.closeInventory();
         } else if (title.equals(PILLARS_MENU)) {
             player.sendMessage(PREFIX + "Use /pillars setspawn 1-8 while standing on each desired platform.");
+        }
+    }
+
+    @EventHandler
+    public void onMenuDrag(InventoryDragEvent event) {
+        String title = event.getView().getTitle();
+        if (title.equals(RANK_SELECT_MENU) || title.startsWith(RANK_PERMS_PREFIX)
+                || title.startsWith(OPS_LIST_PREFIX) || title.startsWith(OPS_ADD_PREFIX)) {
+            event.setCancelled(true);
         }
     }
 
