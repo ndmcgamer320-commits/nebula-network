@@ -92,6 +92,12 @@ commands:
   adminmenu:
     description: Open the Nebula administration menu.
     usage: /adminmenu edit
+  rankperms:
+    description: Open the owner-only rank command permissions editor.
+    usage: /rankperms
+  opslist:
+    description: Open the owner-only operator management list.
+    usage: /opslist
   player:
     description: Open the staff player editor.
     usage: /player edit [player]
