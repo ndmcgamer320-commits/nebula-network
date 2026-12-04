@@ -176,6 +176,7 @@ public final class NebulaHud implements Listener {
         }
         plugin.getConfig().set("ranks." + target.getUniqueId(), rank);
         plugin.saveConfig();
+        plugin.refreshAdminPermissions(target);
         updateTab(target);
         updateSidebar(target);
         target.sendMessage(PREFIX + "Your rank is now " + rankColor(rank) + rank + ChatColor.GRAY + ".");
