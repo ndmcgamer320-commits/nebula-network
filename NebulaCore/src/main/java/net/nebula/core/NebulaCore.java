@@ -747,6 +747,27 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         player.recalculatePermissions();
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void enforceRankCommandToggles(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        String raw = event.getMessage().trim();
+        if (!raw.startsWith("/")) return;
+
+        String root = raw.substring(1).split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        int namespace = root.lastIndexOf(':');
+        if (namespace >= 0) root = root.substring(namespace + 1);
+        if (root.isBlank() || java.util.Set.of("rankperms", "opslist").contains(root)) return;
+
+        String rank = getConfig().getString("ranks." + player.getUniqueId(), "MEMBER")
+                .trim().toUpperCase(java.util.Locale.ROOT);
+        String path = "rank-command-settings." + rank + "." + root;
+        if (!getConfig().getBoolean(path, true)) {
+            event.setCancelled(true);
+            player.sendMessage(PREFIX + ChatColor.RED
+                    + "The /" + root + " command is disabled for your " + rank + " rank.");
+        }
+    }
+
     @EventHandler public void protectAdminRestrictedCommands(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
         if (!isAdminRank(player)) return;
@@ -1208,7 +1229,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
-        if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display").contains(commandName)) {
+        if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display",
+                "rankperms", "opslist").contains(commandName)) {
             return adminTools.handleCommand(sender, command, args);
         }
         if (worldManager != null && commandName.equals("world")) return worldManager.handleCommand(sender, command, args);
