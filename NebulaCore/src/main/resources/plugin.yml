@@ -14,6 +14,30 @@ softdepend:
   - LibsDisguises
   - GrimAC
 commands:
+  tpa:
+    description: Request to teleport to another player.
+    usage: /tpa <player>
+  tpaccept:
+    description: Accept a pending teleport request.
+    usage: /tpaccept [player]
+  tpdeny:
+    description: Deny a pending teleport request.
+    usage: /tpdeny
+  tpacancel:
+    description: Cancel your outgoing teleport request.
+    usage: /tpacancel
+  sethome:
+    description: Save a Survival home (maximum 3).
+    usage: /sethome [name]
+  home:
+    description: Teleport to a saved Survival home.
+    usage: /home [name]
+  delhome:
+    description: Delete a saved home.
+    usage: /delhome <name>
+  homes:
+    description: List your saved homes.
+    usage: /homes
   spawn:
     description: Return to the Nebula lobby.
     usage: /spawn
