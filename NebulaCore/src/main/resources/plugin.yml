@@ -110,3 +110,5 @@ commands:
 permissions:
   nebulacore.admin:
     default: op
+  nebulacore.owner:
+    default: false
