@@ -749,7 +749,12 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (view == null) return false;
         String title = ChatColor.stripColor(view.getTitle());
         if (title == null) return false;
-        title = title.toLowerCase(java.util.Locale.ROOT);
+        title = title.toLowerCase(java.util.Locale.ROOT)
+                // DonutShop and DonutPay use Unicode small-cap menu titles.
+                .replace("ѕʜᴏᴘ", "shop")
+                .replace("ѕᴇʟʟ", "sell")
+                .replace("ᴡᴏʀᴛʜ", "worth")
+                .replace("ᴛʀᴀɴsᴀᴄᴛɪᴏɴ", "transaction");
         return title.contains("shop") || title.contains("sell") || title.contains("worth")
                 || title.contains("payment") || title.contains("transaction")
                 || title.contains("balance") || title.contains("confirm");
