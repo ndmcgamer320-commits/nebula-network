@@ -56,7 +56,7 @@ jobs:
 
           script = installer["run"]
           required = [
-              "donut-pay", "donut-shop", "donutsell",
+              "donut-pay", "donut-shop-itzbrezz", "donutsell",
               "install_geyser_official geyser plugins/Geyser-Spigot.jar",
               "xmoney-1.0.1.jar",
           ]
