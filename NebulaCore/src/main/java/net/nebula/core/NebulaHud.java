@@ -133,6 +133,11 @@ public final class NebulaHud implements Listener {
         return normalizeRank(plugin.getConfig().getString("ranks." + player.getUniqueId(), "MEMBER"));
     }
 
+    private boolean isOwner(CommandSender sender) {
+        if (!(sender instanceof Player player)) return true; // server console
+        return getRank(player).equals("OWNER") || player.hasPermission("nebulacore.owner");
+    }
+
     public boolean isAdminRank(CommandSender sender) {
         if (sender.hasPermission("nebulacore.admin")) return true;
         if (sender instanceof Player player) {
@@ -151,8 +156,8 @@ public final class NebulaHud implements Listener {
             }
             return;
         }
-        if (!isAdminRank(sender)) {
-            sender.sendMessage(PREFIX + "You need the admin permission to change ranks.");
+        if (!isOwner(sender)) {
+            sender.sendMessage(PREFIX + "Only the Owner can change network ranks.");
             return;
         }
         if (args.length != 2) {
