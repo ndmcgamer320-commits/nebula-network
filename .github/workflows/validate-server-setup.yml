@@ -115,7 +115,7 @@ jobs:
           PY
 
           export NEBULA_INSTALLER="$RUNNER_TEMP/nebula-plugin-installer.sh"
-          bash -n "$NEBULA_INSTALLER"
+          bash -n "$RUNNER_TEMP/nebula-plugin-installer.sh"
           echo "Plugin installer shell syntax is valid."
 
       - name: Dry-run the actual plugin installation and config edits
