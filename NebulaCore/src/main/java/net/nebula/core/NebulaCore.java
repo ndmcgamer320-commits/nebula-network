@@ -110,9 +110,13 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 world.setGameRule(org.bukkit.GameRule.DO_IMMEDIATE_RESPAWN, true);
                 if (buildInitialArena) {
                     if (name.equals("bedwars_void")) ArenaBuilder.buildBedWars(world);
-                    else if (name.equals("duel_void")) ArenaBuilder.buildDuel(world);
                     else if (name.equals("pillars_void")) ArenaBuilder.buildLuckyPillars(world);
                     getLogger().info("Generated initial " + name + " arena because no saved world existed.");
+                }
+                // duel_void is a managed practice arena: restore its known layout on startup.
+                if (name.equals("duel_void")) {
+                    ArenaBuilder.buildDuel(world);
+                    getLogger().info("Restored the managed 62x62 duel arena.");
                 }
             }
         }
@@ -643,7 +647,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             if (!(entity instanceof Player)) entity.remove();
         }
         if (arena.equals("bedwars_1")) ArenaBuilder.buildBedWars(world);
-        else if (arena.equals("duel_arena")) ArenaBuilder.buildDuel(world);
+        else if (arena.equals("duel_void")) ArenaBuilder.buildDuel(world);
         if (games != null) games.onArenaRegenerated(arena);
     }
 
@@ -1321,7 +1325,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             Bukkit.getScheduler().runTask(this, () -> {
                 boolean success = true;
                 if (target.equals("all") || target.equals("bedwars")) success &= resetArenaWorld("bedwars_1");
-                if (target.equals("all") || target.equals("duel")) success &= resetArenaWorld("duel_arena");
+                if (target.equals("all") || target.equals("duel")) success &= resetArenaWorld("duel_void");
                 sender.sendMessage(PREFIX + (success ? "Arena regeneration complete: " + target : "Could not regenerate one of the arenas. Check the server log."));
             });
             return true;
