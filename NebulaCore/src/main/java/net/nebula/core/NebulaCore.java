@@ -102,7 +102,9 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                         || name.equals("pillars_void");
                 File levelFile = new File(getServer().getWorldContainer(), name + File.separator + "level.dat");
                 buildInitialArena = arenaWorld && !levelFile.isFile();
-                world = Bukkit.createWorld(new WorldCreator(name));
+                WorldCreator creator = new WorldCreator(name);
+                if (arenaWorld) creator.generator("VoidWorldGenerator");
+                world = Bukkit.createWorld(creator);
             }
             if (world != null) {
                 world.setGameRule(org.bukkit.GameRule.DO_IMMEDIATE_RESPAWN, true);
