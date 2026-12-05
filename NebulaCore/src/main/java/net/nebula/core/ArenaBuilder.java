@@ -68,18 +68,16 @@ public final class ArenaBuilder {
         if (world == null) return;
         clear(world, -40, 70, -40, 40, 120, 40);
 
-        // Open void practice arena: two matching bedrock starting platforms
-        // with clear headroom, plus a small central platform.
-        platform(world, -14, 0, 100, 5, Material.BEDROCK);
-        platform(world, 14, 0, 100, 5, Material.BEDROCK);
-        platform(world, 0, 0, 100, 4, Material.OBSIDIAN);
+        // Large 65x65 practice floor over the void: grass, stone, then bedrock.
+        fillLayer(world, -32, 98, -32, 32, 32, Material.BEDROCK);
+        fillLayer(world, -32, 99, -32, 32, 32, Material.STONE);
+        fillLayer(world, -32, 100, -32, 32, 32, Material.GRASS_BLOCK);
 
-        // Small visual rings keep the arena readable without creating
-        // overhead blocks or terrain that can trap players on spawn.
-        ring(world, -14, 0, 100, 4, Material.POLISHED_DEEPSLATE);
-        ring(world, 14, 0, 100, 4, Material.POLISHED_DEEPSLATE);
-        disk(world, 0, 0, 100, 2, Material.CRYING_OBSIDIAN);
-        set(world, 0, 101, 3, Material.AMETHYST_BLOCK);
+        // Opposing spawn markers are kept clear and safely separated.
+        disk(world, -20, 0, 100, 3, Material.POLISHED_DEEPSLATE);
+        disk(world, 20, 0, 100, 3, Material.POLISHED_DEEPSLATE);
+        set(world, -20, 101, 0, Material.AMETHYST_BLOCK);
+        set(world, 20, 101, 0, Material.AMETHYST_BLOCK);
 
         world.setSpawnLocation(0, 101, 0);
         world.setTime(6000);
@@ -123,6 +121,15 @@ public final class ArenaBuilder {
         world.getWorldBorder().setDamageAmount(1.0);
         world.getWorldBorder().setDamageBuffer(0.0);
         world.getWorldBorder().setWarningDistance(6);
+    }
+
+    private static void fillLayer(World world, int minX, int y, int minZ,
+                                   int maxX, int maxZ, Material material) {
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                set(world, x, y, z, material);
+            }
+        }
     }
 
     private static void platform(World world, int cx, int cz, int y, int radius, Material material) {
