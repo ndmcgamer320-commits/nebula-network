@@ -163,7 +163,7 @@ public final class NebulaGames implements Listener {
     }
 
     private void startBedWars(List<Player> players, int teamSize) {
-        World world = Bukkit.getWorld("bedwars_1");
+        World world = Bukkit.getWorld("bedwars_void");
         if (world == null) {
             for (Player player : players) player.sendMessage(PREFIX + "BedWars world is not loaded.");
             return;
@@ -301,7 +301,7 @@ public final class NebulaGames implements Listener {
     }
 
     private void startPlayerDuel(Player a, Player b) {
-        World world = Bukkit.getWorld("duel_arena");
+        World world = Bukkit.getWorld("duel_void");
         if (world == null) {
             a.sendMessage(PREFIX + "Duel arena is not loaded.");
             b.sendMessage(PREFIX + "Duel arena is not loaded.");
@@ -335,7 +335,7 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + "The duel arena is busy. Please wait for the current match to finish.");
             return;
         }
-        World world = Bukkit.getWorld("duel_arena");
+        World world = Bukkit.getWorld("duel_void");
         if (world == null) {
             player.sendMessage(PREFIX + "Duel arena is not loaded.");
             return;
@@ -625,7 +625,7 @@ public final class NebulaGames implements Listener {
     @EventHandler
     public void onMobSpawn(CreatureSpawnEvent event) {
         String world = event.getLocation().getWorld().getName();
-        boolean protectedZone = world.equals("bedwars_1") || world.equals("duel_arena")
+        boolean protectedZone = world.equals("bedwars_void") || world.equals("duel_void")
                 || (lobby.getWorld().equals(event.getLocation().getWorld())
                 && event.getLocation().distanceSquared(lobby) <= 10000);
         if (protectedZone && event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM) {
@@ -853,7 +853,7 @@ public final class NebulaGames implements Listener {
     }
 
     private void spawnBedWarsShops() {
-        World world = Bukkit.getWorld("bedwars_1");
+        World world = Bukkit.getWorld("bedwars_void");
         if (world == null) return;
         for (Entity entity : world.getEntities()) {
             if (entity instanceof Villager villager
@@ -866,7 +866,7 @@ public final class NebulaGames implements Listener {
     }
 
     public void onArenaRegenerated(String arena) {
-        if (arena.equals("bedwars_1")) spawnBedWarsShops();
+        if (arena.equals("bedwars_void")) spawnBedWarsShops();
     }
 
     private void spawnNpc(World world, Location location, String name, String type) {
