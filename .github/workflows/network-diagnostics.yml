@@ -1,0 +1,57 @@
+name: Network route diagnostics (no server start)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  route-check:
+    name: Test Playit network regions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install ICMP ping utility
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y iputils-ping
+
+      - name: Measure GitHub runner to Playit region endpoints
+        shell: bash
+        run: |
+          set +e
+          echo "Nebula network diagnostics"
+          echo "This measures the GitHub runner -> Playit endpoint path only."
+          echo "It does NOT measure Dialog -> Playit -> Minecraft player latency."
+          echo
+
+          while read -r label host; do
+            [ -n "$label" ] || continue
+            echo "===== $label ($host) ====="
+            if ! getent ahostsv4 "$host" >/dev/null 2>&1; then
+              echo "DNS lookup failed for $host"
+              echo
+              continue
+            fi
+            timeout 15s ping -4 -n -c 5 -W 2 "$host"
+            result=$?
+            if [ "$result" -eq 0 ]; then
+              echo "Probe completed."
+            elif [ "$result" -eq 124 ]; then
+              echo "Probe timed out."
+            else
+              echo "Probe did not complete (ICMP may be blocked; this is not proof the game tunnel is down)."
+            fi
+            echo
+          done <<'REGIONS'
+          Global Anycast ping.gl.ply.gg
+          Asia ping.as.ply.gg
+          India ping.in.ply.gg
+          Europe ping.eu.ply.gg
+          North America ping.na.ply.gg
+          South America ping.sa.ply.gg
+          REGIONS
+
+          echo "Compare the min/avg/max values above. These are measurements from this GitHub runner, not from a Dialog connection in Sri Lanka."
+          echo "This workflow does not start, stop, or modify the Minecraft server or its world data."
