@@ -66,60 +66,22 @@ public final class ArenaBuilder {
 
     public static void buildDuel(World world) {
         if (world == null) return;
-        clear(world, -34, 88, -34, 34, 112, 34);
+        clear(world, -40, 70, -40, 40, 120, 40);
 
-        // Layered overworld-style CPvP field: bedrock foundation, two stone
-        // layers, then a broad grass surface with scattered natural stone patches.
-        for (int x = -30; x <= 30; x++) {
-            for (int z = -30; z <= 30; z++) {
-                set(world, x, 93, z, Material.BEDROCK);
-                set(world, x, 94, z, Material.STONE);
-                set(world, x, 95, z, Material.STONE);
-                set(world, x, 96, z, Material.GRASS_BLOCK);
-            }
-        }
+        // Open void practice arena: two matching bedrock starting platforms
+        // with clear headroom, plus a small central platform.
+        platform(world, -14, 0, 100, 5, Material.BEDROCK);
+        platform(world, 14, 0, 100, 5, Material.BEDROCK);
+        platform(world, 0, 0, 100, 4, Material.OBSIDIAN);
 
-        java.util.Random terrain = new java.util.Random(72121L);
-        for (int patch = 0; patch < 52; patch++) {
-            int cx = terrain.nextInt(51) - 25;
-            int cz = terrain.nextInt(51) - 25;
-            int radius = 1 + terrain.nextInt(3);
-            Material surface = patch % 3 == 0 ? Material.COBBLESTONE
-                    : (patch % 3 == 1 ? Material.STONE_BRICKS : Material.MOSSY_COBBLESTONE);
-            for (int x = -radius; x <= radius; x++) {
-                for (int z = -radius; z <= radius; z++) {
-                    if (x*x + z*z <= radius*radius && (cx+x)*(cx+x)+(cz+z)*(cz+z) < 27*27) {
-                        set(world, cx+x, 96, cz+z, surface);
-                    }
-                }
-            }
-        }
+        // Small visual rings keep the arena readable without creating
+        // overhead blocks or terrain that can trap players on spawn.
+        ring(world, -14, 0, 100, 4, Material.POLISHED_DEEPSLATE);
+        ring(world, 14, 0, 100, 4, Material.POLISHED_DEEPSLATE);
+        disk(world, 0, 0, 100, 2, Material.CRYING_OBSIDIAN);
+        set(world, 0, 101, 0, Material.AMETHYST_BLOCK);
 
-        // Low stone outcrops add cover without turning the arena into a maze.
-        for (int[] p : new int[][]{{-5,-8},{5,8},{-8,5},{8,-5},{0,-18},{0,18}}) {
-            disk(world, p[0], p[1], 97, 2, Material.STONE);
-            set(world, p[0], 98, p[1], Material.MOSSY_COBBLESTONE);
-        }
-
-        // Symmetrical starting pads and a small central obsidian marker.
-        disk(world, -14, 0, 96, 3, Material.POLISHED_DEEPSLATE);
-        disk(world, 14, 0, 96, 3, Material.POLISHED_DEEPSLATE);
-        set(world, -14, 97, 0, Material.SEA_LANTERN);
-        set(world, 14, 97, 0, Material.SEA_LANTERN);
-        disk(world, 0, 0, 96, 2, Material.OBSIDIAN);
-        set(world, 0, 97, 0, Material.AMETHYST_BLOCK);
-
-        // Visible bedrock rim plus a strict vanilla world border.
-        for (int v = -30; v <= 30; v++) {
-            for (int y = 97; y <= 101; y++) {
-                set(world, -30, y, v, Material.BEDROCK);
-                set(world, 30, y, v, Material.BEDROCK);
-                set(world, v, y, -30, Material.BEDROCK);
-                set(world, v, y, 30, Material.BEDROCK);
-            }
-        }
-
-        world.setSpawnLocation(0, 97, 0);
+        world.setSpawnLocation(0, 101, 0);
         world.setTime(6000);
         world.setStorm(false);
         world.setThundering(false);
@@ -127,10 +89,49 @@ public final class ArenaBuilder {
         world.setGameRule(org.bukkit.GameRule.DO_WEATHER_CYCLE, false);
         world.setGameRule(org.bukkit.GameRule.DO_FIRE_TICK, false);
         world.getWorldBorder().setCenter(0, 0);
-        world.getWorldBorder().setSize(60);
+        world.getWorldBorder().setSize(80);
         world.getWorldBorder().setDamageAmount(10.0);
         world.getWorldBorder().setDamageBuffer(0.0);
         world.getWorldBorder().setWarningDistance(4);
+    }
+
+    /** Eight bedrock-only Lucky Pillars start platforms over a void. */
+    public static void buildLuckyPillars(World world) {
+        if (world == null) return;
+        clear(world, -48, 60, -48, 48, 120, 48);
+        int[][] starts = {
+                {-24, -24}, {0, -28}, {24, -24}, {28, 0},
+                {24, 24}, {0, 28}, {-24, 24}, {-28, 0}
+        };
+        for (int[] start : starts) {
+            int x = start[0];
+            int z = start[1];
+            // Narrow bedrock pillar with a 5x5 bedrock top; no lucky blocks.
+            for (int y = 84; y < 100; y++) set(world, x, y, z, Material.BEDROCK);
+            platform(world, x, z, 100, 5, Material.BEDROCK);
+            set(world, x, 101, z, Material.SEA_LANTERN);
+        }
+        // Small central bedrock landmark; players still begin on their own pillars.
+        platform(world, 0, 0, 96, 3, Material.BEDROCK);
+        world.setSpawnLocation(0, 98, 0);
+        world.setTime(6000);
+        world.setStorm(false);
+        world.setThundering(false);
+        world.setGameRule(org.bukkit.GameRule.DO_MOB_SPAWNING, false);
+        world.setGameRule(org.bukkit.GameRule.DO_WEATHER_CYCLE, false);
+        world.getWorldBorder().setCenter(0, 0);
+        world.getWorldBorder().setSize(96);
+        world.getWorldBorder().setDamageAmount(1.0);
+        world.getWorldBorder().setDamageBuffer(0.0);
+        world.getWorldBorder().setWarningDistance(6);
+    }
+
+    private static void platform(World world, int cx, int cz, int y, int radius, Material material) {
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                set(world, cx + x, y, cz + z, material);
+            }
+        }
     }
 
     private static void island(World world, int cx, int cz, Material top, Material edge) {
