@@ -66,20 +66,25 @@ public final class ArenaBuilder {
 
     public static void buildDuel(World world) {
         if (world == null) return;
-        clear(world, -40, 70, -40, 40, 120, 40);
+        // Exact 62x62 footprint: block coordinates -31 through 30.
+        clear(world, -31, 60, -31, 30, 120, 30);
 
-        // Large 65x65 practice floor over the void: grass, stone, then bedrock.
-        fillLayer(world, -32, 98, -32, 32, 32, Material.BEDROCK);
-        fillLayer(world, -32, 99, -32, 32, 32, Material.STONE);
-        fillLayer(world, -32, 100, -32, 32, 32, Material.GRASS_BLOCK);
+        // From bottom to top: bedrock, 30 stone layers, then 10 grass layers.
+        fillLayer(world, -31, 69, -31, 30, 30, Material.BEDROCK);
+        for (int y = 70; y <= 99; y++) {
+            fillLayer(world, -31, y, -31, 30, 30, Material.STONE);
+        }
+        for (int y = 100; y <= 109; y++) {
+            fillLayer(world, -31, y, -31, 30, 30, Material.GRASS_BLOCK);
+        }
 
-        // Opposing spawn markers are kept clear and safely separated.
-        disk(world, -20, 0, 100, 3, Material.POLISHED_DEEPSLATE);
-        disk(world, 20, 0, 100, 3, Material.POLISHED_DEEPSLATE);
-        set(world, -20, 101, 0, Material.AMETHYST_BLOCK);
-        set(world, 20, 101, 0, Material.AMETHYST_BLOCK);
+        // Opposing spawn markers sit just above the finished surface.
+        disk(world, -20, 0, 110, 3, Material.POLISHED_DEEPSLATE);
+        disk(world, 20, 0, 110, 3, Material.POLISHED_DEEPSLATE);
+        set(world, -20, 111, 0, Material.AMETHYST_BLOCK);
+        set(world, 20, 111, 0, Material.AMETHYST_BLOCK);
 
-        world.setSpawnLocation(0, 101, 0);
+        world.setSpawnLocation(0, 110, 0);
         world.setTime(6000);
         world.setStorm(false);
         world.setThundering(false);
@@ -87,7 +92,7 @@ public final class ArenaBuilder {
         world.setGameRule(org.bukkit.GameRule.DO_WEATHER_CYCLE, false);
         world.setGameRule(org.bukkit.GameRule.DO_FIRE_TICK, false);
         world.getWorldBorder().setCenter(0, 0);
-        world.getWorldBorder().setSize(80);
+        world.getWorldBorder().setSize(62);
         world.getWorldBorder().setDamageAmount(10.0);
         world.getWorldBorder().setDamageBuffer(0.0);
         world.getWorldBorder().setWarningDistance(4);
