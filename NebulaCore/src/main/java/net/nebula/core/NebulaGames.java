@@ -318,8 +318,8 @@ public final class NebulaGames implements Listener {
         duelPlayers.put(b.getUniqueId(), match);
         snapshots.put(a.getUniqueId(), PlayerSnapshot.capture(a));
         snapshots.put(b.getUniqueId(), PlayerSnapshot.capture(b));
-        prepareDuelPlayer(a, new Location(world, -12.5, 97, 0.5));
-        prepareDuelPlayer(b, new Location(world, 12.5, 97, 0.5));
+        prepareDuelPlayer(a, new Location(world, -14.5, 101, 0.5));
+        prepareDuelPlayer(b, new Location(world, 14.5, 101, 0.5));
         a.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + b.getName() + "!");
         b.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + a.getName() + "!");
     }
@@ -345,9 +345,9 @@ public final class NebulaGames implements Listener {
         DuelMatch match = new DuelMatch(world, id, null, null);
         duelPlayers.put(id, match);
         snapshots.put(id, PlayerSnapshot.capture(player));
-        prepareDuelPlayer(player, new Location(world, -12.5, 97, 0.5));
+        prepareDuelPlayer(player, new Location(world, -14.5, 101, 0.5));
 
-        Zombie bot = (Zombie) world.spawnEntity(new Location(world, 12.5, 97, 0.5), EntityType.ZOMBIE);
+        Zombie bot = (Zombie) world.spawnEntity(new Location(world, 14.5, 101, 0.5), EntityType.ZOMBIE);
         bot.setAdult();
         bot.setCustomName(ChatColor.RED + "" + ChatColor.BOLD + "Nebula Practice Bot");
         bot.setCustomNameVisible(true);
