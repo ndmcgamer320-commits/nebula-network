@@ -291,6 +291,10 @@ public final class NebulaGames implements Listener {
             Player player = Bukkit.getPlayer(id);
             if (player != null && player.isOnline() && player.getWorld().equals(match.world)) return;
         }
+
+        // Rebuild only after every participant has left, so nobody is inside the arena
+        // while its blocks are restored. This also resets bot-duel block changes.
+        ArenaBuilder.buildDuel(match.world);
         duelArenaOccupied = false;
         startNextQueuedDuel();
     }
@@ -318,8 +322,8 @@ public final class NebulaGames implements Listener {
         duelPlayers.put(b.getUniqueId(), match);
         snapshots.put(a.getUniqueId(), PlayerSnapshot.capture(a));
         snapshots.put(b.getUniqueId(), PlayerSnapshot.capture(b));
-        prepareDuelPlayer(a, new Location(world, -14.5, 101, 0.5));
-        prepareDuelPlayer(b, new Location(world, 14.5, 101, 0.5));
+        prepareDuelPlayer(a, new Location(world, -14.5, 110, 0.5));
+        prepareDuelPlayer(b, new Location(world, 14.5, 110, 0.5));
         a.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + b.getName() + "!");
         b.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + a.getName() + "!");
     }
