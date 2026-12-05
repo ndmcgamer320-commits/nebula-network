@@ -26,7 +26,7 @@ jobs:
           echo "It does NOT measure Dialog -> Playit -> Minecraft player latency."
           echo
 
-          while read -r label host; do
+          while IFS='|' read -r label host; do
             [ -n "$label" ] || continue
             echo "===== $label ($host) ====="
             if ! getent ahostsv4 "$host" >/dev/null 2>&1; then
@@ -45,12 +45,12 @@ jobs:
             fi
             echo
           done <<'REGIONS'
-          Global Anycast ping.gl.ply.gg
-          Asia ping.as.ply.gg
-          India ping.in.ply.gg
-          Europe ping.eu.ply.gg
-          North America ping.na.ply.gg
-          South America ping.sa.ply.gg
+          Global Anycast|ping.gl.ply.gg
+          Asia|ping.as.ply.gg
+          India|ping.in.ply.gg
+          Europe|ping.eu.ply.gg
+          North America|ping.na.ply.gg
+          South America|ping.sa.ply.gg
           REGIONS
 
           echo "Compare the min/avg/max values above. These are measurements from this GitHub runner, not from a Dialog connection in Sri Lanka."
