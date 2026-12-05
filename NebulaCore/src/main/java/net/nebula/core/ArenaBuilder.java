@@ -79,7 +79,7 @@ public final class ArenaBuilder {
         ring(world, -14, 0, 100, 4, Material.POLISHED_DEEPSLATE);
         ring(world, 14, 0, 100, 4, Material.POLISHED_DEEPSLATE);
         disk(world, 0, 0, 100, 2, Material.CRYING_OBSIDIAN);
-        set(world, 0, 101, 0, Material.AMETHYST_BLOCK);
+        set(world, 0, 101, 3, Material.AMETHYST_BLOCK);
 
         world.setSpawnLocation(0, 101, 0);
         world.setTime(6000);
@@ -108,8 +108,7 @@ public final class ArenaBuilder {
             int z = start[1];
             // Narrow bedrock pillar with a 5x5 bedrock top; no lucky blocks.
             for (int y = 84; y < 100; y++) set(world, x, y, z, Material.BEDROCK);
-            platform(world, x, z, 100, 5, Material.BEDROCK);
-            set(world, x, 101, z, Material.SEA_LANTERN);
+            platform(world, x, z, 100, 2, Material.BEDROCK);
         }
         // Small central bedrock landmark; players still begin on their own pillars.
         platform(world, 0, 0, 96, 3, Material.BEDROCK);
