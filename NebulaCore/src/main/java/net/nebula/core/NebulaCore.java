@@ -92,13 +92,14 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         // This changes spawn metadata only; it never rebuilds player-made blocks.
         lobby.getWorld().setSpawnLocation(lobby.getBlockX(), lobby.getBlockY(), lobby.getBlockZ());
         for (String name : List.of("survival_1", "survival_2", "bedwars_1", "bedwars_2",
-                "pillars_1", "pillars_2", "duel_arena")) {
+                "pillars_1", "pillars_2", "duel_arena", "bedwars_void", "duel_void", "pillars_void")) {
             World world = Bukkit.getWorld(name);
             boolean buildInitialArena = false;
             if (world == null) {
                 // Only create a code-built arena when its world folder has no
                 // saved level.dat. Existing saved arena worlds are never rebuilt.
-                boolean arenaWorld = name.equals("bedwars_1") || name.equals("duel_arena");
+                boolean arenaWorld = name.equals("bedwars_void") || name.equals("duel_void")
+                        || name.equals("pillars_void");
                 File levelFile = new File(getServer().getWorldContainer(), name + File.separator + "level.dat");
                 buildInitialArena = arenaWorld && !levelFile.isFile();
                 world = Bukkit.createWorld(new WorldCreator(name));
@@ -106,8 +107,9 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             if (world != null) {
                 world.setGameRule(org.bukkit.GameRule.DO_IMMEDIATE_RESPAWN, true);
                 if (buildInitialArena) {
-                    if (name.equals("bedwars_1")) ArenaBuilder.buildBedWars(world);
-                    else if (name.equals("duel_arena")) ArenaBuilder.buildDuel(world);
+                    if (name.equals("bedwars_void")) ArenaBuilder.buildBedWars(world);
+                    else if (name.equals("duel_void")) ArenaBuilder.buildDuel(world);
+                    else if (name.equals("pillars_void")) ArenaBuilder.buildLuckyPillars(world);
                     getLogger().info("Generated initial " + name + " arena because no saved world existed.");
                 }
             }
@@ -507,7 +509,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         inv.setItem(11, item(Material.MOSS_BLOCK, "Survival Map 2", List.of("Click to enter Survival II")));
         inv.setItem(13, item(Material.RED_BED, "BedWars", List.of("Queue for 1v1, 2v2 or 3v3", "Speak to the BedWars NPC")));
         inv.setItem(14, item(Material.IRON_SWORD, "CPvP Duels", List.of("Player queue or practice bot", "Custom layered grass arena")));
-        inv.setItem(15, item(Material.GOLD_BLOCK, "Lucky Pillars", List.of("Arena setup required before matches")));
+        inv.setItem(15, item(Material.BEDROCK, "Lucky Pillars", List.of("Eight bedrock pillars over the void", "Map preview; match queue is not implemented yet")));
         inv.setItem(16, item(Material.ZOMBIE_HEAD, "Mob Hunt", List.of("Hide as a random mob in a village", "3 rounds • Random hunter each round")));
         inv.setItem(22, item(Material.NETHER_STAR, "Lobby", List.of("Return to the protected lobby")));
         player.openInventory(inv);
@@ -559,7 +561,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             else if (slot == 14) { p.closeInventory(); games.openDuelMenu(p); }
             else if (slot == 15) {
                 p.closeInventory();
-                p.sendMessage(PREFIX + "Lucky Pillars is not configured yet.");
+                World pillars = Bukkit.getWorld("pillars_void");
+                if (pillars != null) {
+                    p.teleport(pillars.getSpawnLocation().clone().add(0.5, 0, 0.5));
+                    p.sendMessage(PREFIX + "Lucky Pillars bedrock map preview. The match queue is not implemented yet.");
+                } else p.sendMessage(PREFIX + ChatColor.RED + "Lucky Pillars map world is not loaded.");
             } else if (slot == 16) {
                 p.closeInventory();
                 if (mobHunt != null) mobHunt.openMenu(p);
