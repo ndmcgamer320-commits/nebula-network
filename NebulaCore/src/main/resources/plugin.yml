@@ -61,6 +61,9 @@ commands:
   rank:
     description: View your rank or change a player's network rank.
     usage: /rank [player rank]
+  rankschange:
+    description: Open the GUI rank manager (admins and owner).
+    usage: /rankschange
   rtp:
     description: Teleport to a random safe location in Survival.
     usage: /rtp
