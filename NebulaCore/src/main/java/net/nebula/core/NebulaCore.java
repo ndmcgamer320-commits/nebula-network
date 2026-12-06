@@ -568,14 +568,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             else if (slot == 11) { p.closeInventory(); go(p, "survival_2"); }
             else if (slot == 13) { p.closeInventory(); games.openBedWarsMenu(p); }
             else if (slot == 14) { p.closeInventory(); games.openDuelMenu(p); }
-            else if (slot == 15) {
-                p.closeInventory();
-                World pillars = Bukkit.getWorld("pillars_void");
-                if (pillars != null) {
-                    p.teleport(pillars.getSpawnLocation().clone().add(0.5, 0, 0.5));
-                    p.sendMessage(PREFIX + "Lucky Pillars bedrock map preview. The match queue is not implemented yet.");
-                } else p.sendMessage(PREFIX + ChatColor.RED + "Lucky Pillars map world is not loaded.");
-            } else if (slot == 16) {
+            else if (slot == 15) { p.closeInventory(); games.openLuckyPillarsMenu(p); } else if (slot == 16) {
                 p.closeInventory();
                 if (mobHunt != null) mobHunt.openMenu(p);
                 else p.sendMessage(PREFIX + ChatColor.RED + "Mob Hunt is temporarily unavailable.");
@@ -1251,6 +1244,12 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
         if (java.util.Set.of("scoreboard", "tab").contains(commandName) && hudEditor != null) {
             return hudEditor.handleCommand(sender, commandName, args);
+        }
+        if (commandName.equals("pillars") && args.length > 0
+                && java.util.Set.of("join", "queue", "leave", "cancel", "status").contains(args[0].toLowerCase(java.util.Locale.ROOT))) {
+            if (sender instanceof Player player && games != null) return games.handleLuckyPillarsCommand(player, args);
+            sender.sendMessage("Players only.");
+            return true;
         }
         if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display",
                 "rankperms", "opslist", "rankschange").contains(commandName)) {
