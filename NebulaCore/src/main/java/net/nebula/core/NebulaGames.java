@@ -16,6 +16,7 @@ import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -28,6 +29,7 @@ public final class NebulaGames implements Listener {
     private static final String DUEL_MENU = ChatColor.DARK_PURPLE + "Duels";
     private static final String EDIT_MENU = ChatColor.DARK_PURPLE + "CPvP Kit Editor";
     private static final String SHOP_MENU = ChatColor.GOLD + "BedWars Item Shop";
+    private static final String PILLARS_MENU = ChatColor.DARK_PURPLE + "Lucky Pillars Queue";
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
 
     private final JavaPlugin plugin;
@@ -39,6 +41,11 @@ public final class NebulaGames implements Listener {
     private BedWarsMatch activeBedWars;
     private final Map<UUID, BedWarsMatch> bedWarsPlayers = new HashMap<>();
     private final Deque<UUID> duelQueue = new ArrayDeque<>();
+    private final LinkedHashSet<UUID> pillarsQueue = new LinkedHashSet<>();
+    private final Map<UUID, PillarsMatch> pillarsPlayers = new HashMap<>();
+    private BukkitTask pillarsQueueTask;
+    private int pillarsQueueSeconds;
+    private PillarsMatch activePillars;
     private boolean duelArenaOccupied = false;
     private final Map<UUID, DuelMatch> duelPlayers = new HashMap<>();
     private final Map<UUID, DuelMatch> bots = new HashMap<>();
@@ -74,6 +81,185 @@ public final class NebulaGames implements Listener {
         inv.setItem(15, named(Material.NETHERITE_SWORD, ChatColor.LIGHT_PURPLE + "3v3 BedWars", "6 players total", "Three players on each team"));
         inv.setItem(22, named(Material.BARRIER, ChatColor.RED + "Leave Queue", "Click to leave a waiting queue"));
         player.openInventory(inv);
+    }
+
+    public void openLuckyPillarsMenu(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 27, PILLARS_MENU);
+        inv.setItem(4, named(Material.BEDROCK, ChatColor.LIGHT_PURPLE + "Lucky Pillars", "Queue for 2-8 players", "Countdown begins with 2 players"));
+        inv.setItem(11, named(Material.LIME_WOOL, ChatColor.GREEN + "Join Queue", "Current queue: " + pillarsQueue.size() + "/8"));
+        inv.setItem(13, named(Material.CLOCK, ChatColor.AQUA + "Queue Status", pillarsQueue.size() + "/8 waiting",
+                pillarsQueueTask == null ? "Waiting for 2 players" : "Starts in " + pillarsQueueSeconds + " seconds"));
+        inv.setItem(15, named(Material.RED_WOOL, ChatColor.RED + "Leave Queue / Match", "Leave the waiting queue or return to lobby"));
+        inv.setItem(22, named(Material.BARRIER, ChatColor.GRAY + "Close", "Close this menu"));
+        player.openInventory(inv);
+    }
+
+    public boolean handleLuckyPillarsCommand(Player player, String[] args) {
+        if (args.length == 0) { openLuckyPillarsMenu(player); return true; }
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "queue", "join" -> joinLuckyPillarsQueue(player);
+            case "leave", "cancel" -> leaveLuckyPillars(player);
+            case "status" -> sendLuckyPillarsStatus(player);
+            default -> openLuckyPillarsMenu(player);
+        }
+        return true;
+    }
+
+    private void sendLuckyPillarsStatus(Player player) {
+        PillarsMatch current = pillarsPlayers.get(player.getUniqueId());
+        if (current != null && !current.finished) {
+            player.sendMessage(PREFIX + "Lucky Pillars match active • Alive: " + current.alive.size() + "/" + current.all.size());
+        } else {
+            player.sendMessage(PREFIX + "Lucky Pillars queue: " + pillarsQueue.size() + "/8"
+                    + (pillarsQueueTask == null ? " • Need 2 players" : " • Starts in " + pillarsQueueSeconds + "s"));
+        }
+    }
+
+    private void joinLuckyPillarsQueue(Player player) {
+        UUID id = player.getUniqueId();
+        boolean queuedBedWars = bedWarsQueue.values().stream().anyMatch(queue -> queue.contains(id));
+        if (queuedBedWars || bedWarsPlayers.containsKey(id) || duelPlayers.containsKey(id)
+                || duelQueue.contains(id) || pillarsPlayers.containsKey(id) || snapshots.containsKey(id)
+                || player.getWorld().getName().equals("mob_hunt") || player.getWorld().getName().equals("mob_hunt_practice")) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Leave your current game or queue first.");
+            return;
+        }
+        if (activePillars != null && !activePillars.finished) {
+            player.sendMessage(PREFIX + ChatColor.RED + "A Lucky Pillars match is already running. Please wait.");
+            return;
+        }
+        if (pillarsQueue.contains(id)) {
+            player.sendMessage(PREFIX + "You are already in the Lucky Pillars queue.");
+            return;
+        }
+        if (pillarsQueue.size() >= 8) {
+            player.sendMessage(PREFIX + ChatColor.RED + "The Lucky Pillars queue is full (8 players).");
+            return;
+        }
+        pillarsQueue.add(id);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "Joined the Lucky Pillars queue.");
+        broadcastPillarsQueue();
+        if (pillarsQueue.size() >= 8) startPillarsCountdown(5);
+        else if (pillarsQueue.size() >= 2 && pillarsQueueTask == null) startPillarsCountdown(20);
+    }
+
+    private void broadcastPillarsQueue() {
+        String message = PREFIX + ChatColor.AQUA + pillarsQueue.size() + "/8"
+                + ChatColor.GRAY + " players in the Lucky Pillars queue."
+                + (pillarsQueueTask == null ? "" : " Starts in " + pillarsQueueSeconds + "s.");
+        for (UUID id : pillarsQueue) {
+            Player queued = Bukkit.getPlayer(id);
+            if (queued != null) queued.sendMessage(message);
+        }
+    }
+
+    private void startPillarsCountdown(int seconds) {
+        if (pillarsQueueTask != null) pillarsQueueTask.cancel();
+        pillarsQueueSeconds = seconds;
+        pillarsQueueTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            pillarsQueue.removeIf(id -> Bukkit.getPlayer(id) == null || !Bukkit.getPlayer(id).isOnline());
+            if (pillarsQueue.size() < 2) {
+                cancelPillarsCountdown();
+                broadcastPillarsQueue();
+                return;
+            }
+            if (pillarsQueueSeconds <= 0) {
+                pillarsQueueTask.cancel();
+                pillarsQueueTask = null;
+                List<Player> participants = new ArrayList<>();
+                for (UUID id : new ArrayList<>(pillarsQueue)) {
+                    Player queued = Bukkit.getPlayer(id);
+                    if (queued != null && queued.isOnline() && participants.size() < 8) participants.add(queued);
+                }
+                pillarsQueue.clear();
+                startLuckyPillars(participants);
+                return;
+            }
+            if (pillarsQueueSeconds <= 5 || pillarsQueueSeconds % 5 == 0) broadcastPillarsQueue();
+            pillarsQueueSeconds--;
+        }, 20L, 20L);
+    }
+
+    private void cancelPillarsCountdown() {
+        if (pillarsQueueTask != null) pillarsQueueTask.cancel();
+        pillarsQueueTask = null;
+        pillarsQueueSeconds = 0;
+    }
+
+    private Location pillarsSpawn(World world, int index) {
+        String path = "pillars.spawns." + (index + 1);
+        if (plugin.getConfig().contains(path + ".world")
+                && "pillars_void".equals(plugin.getConfig().getString(path + ".world"))) {
+            return new Location(world, plugin.getConfig().getDouble(path + ".x"),
+                    plugin.getConfig().getDouble(path + ".y"), plugin.getConfig().getDouble(path + ".z"),
+                    (float) plugin.getConfig().getDouble(path + ".yaw"), (float) plugin.getConfig().getDouble(path + ".pitch"));
+        }
+        int[][] defaults = {{-24,-24},{0,-28},{24,-24},{28,0},{24,24},{0,28},{-24,24},{-28,0}};
+        int[] pos = defaults[index % defaults.length];
+        return new Location(world, pos[0] + 0.5, 101, pos[1] + 0.5);
+    }
+
+    private void startLuckyPillars(List<Player> participants) {
+        World world = Bukkit.getWorld("pillars_void");
+        if (world == null || participants.size() < 2) {
+            for (Player participant : participants) participant.sendMessage(PREFIX + ChatColor.RED + "Lucky Pillars could not start. Check that pillars_void is loaded.");
+            return;
+        }
+        if (activePillars != null && !activePillars.finished) {
+            for (Player participant : participants) participant.sendMessage(PREFIX + ChatColor.RED + "Another Lucky Pillars match is still active.");
+            return;
+        }
+        PillarsMatch match = new PillarsMatch(world);
+        activePillars = match;
+        Collections.shuffle(participants, random);
+        for (int i = 0; i < participants.size(); i++) {
+            Player player = participants.get(i);
+            UUID id = player.getUniqueId();
+            match.all.add(id);
+            match.alive.add(id);
+            pillarsPlayers.put(id, match);
+            snapshots.put(id, PlayerSnapshot.capture(player));
+            player.setGameMode(GameMode.SURVIVAL);
+            player.setFallDistance(0);
+            player.setFireTicks(0);
+            player.setHealth(player.getMaxHealth());
+            player.setFoodLevel(20);
+            player.teleport(pillarsSpawn(world, i));
+            player.sendTitle(ChatColor.LIGHT_PURPLE + "LUCKY PILLARS", ChatColor.GRAY + "Match started • Stay on the pillars!", 5, 45, 10);
+            player.sendMessage(PREFIX + ChatColor.GREEN + "Lucky Pillars match started. Use /pillars leave to return to the lobby.");
+        }
+        for (Player player : participants) player.sendMessage(PREFIX + ChatColor.AQUA + participants.size() + " players joined this match.");
+    }
+
+    private void leaveLuckyPillars(Player player) {
+        UUID id = player.getUniqueId();
+        boolean wasQueued = pillarsQueue.remove(id);
+        if (pillarsQueue.size() < 2) cancelPillarsCountdown();
+        PillarsMatch current = pillarsPlayers.get(id);
+        if (current != null && !current.finished) {
+            current.alive.remove(id);
+            finishPlayer(player, lobby);
+            if (current.alive.size() <= 1) finishLuckyPillars(current);
+            player.sendMessage(PREFIX + "You left Lucky Pillars.");
+        } else {
+            player.sendMessage(PREFIX + (wasQueued ? "You left the Lucky Pillars queue." : "You are not in a Lucky Pillars queue or match."));
+        }
+        broadcastPillarsQueue();
+    }
+
+    private void finishLuckyPillars(PillarsMatch match) {
+        if (match == null || match.finished) return;
+        match.finished = true;
+        UUID winner = match.alive.size() == 1 ? match.alive.iterator().next() : null;
+        String name = winner == null ? "No winner" : Optional.ofNullable(Bukkit.getPlayer(winner)).map(Player::getName).orElse("Winner");
+        for (UUID id : match.all) {
+            Player participant = Bukkit.getPlayer(id);
+            if (participant != null && participant.isOnline() && !participant.isDead()) {
+                participant.sendMessage(PREFIX + ChatColor.GOLD + (winner != null && id.equals(winner) ? "You won Lucky Pillars!" : name + " won Lucky Pillars."));
+                finishPlayer(participant, lobby);
+            }
+        }
+        if (activePillars == match) activePillars = null;
     }
 
     public void openDuelMenu(Player player) {
@@ -480,6 +666,7 @@ public final class NebulaGames implements Listener {
     }
 
     private void finishPlayer(Player player, Location destination) {
+        pillarsPlayers.remove(player.getUniqueId());
         player.teleport(destination);
         PlayerSnapshot snapshot = snapshots.remove(player.getUniqueId());
         if (snapshot != null) snapshot.restore(player);
@@ -513,11 +700,16 @@ public final class NebulaGames implements Listener {
     public void onMenuClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         String title = event.getView().getTitle();
-        if (title.equals(BW_MENU) || title.equals(DUEL_MENU) || title.equals(SHOP_MENU)) {
+        if (title.equals(BW_MENU) || title.equals(DUEL_MENU) || title.equals(SHOP_MENU) || title.equals(PILLARS_MENU)) {
             event.setCancelled(true);
             if (!isTopClick(event)) return;
             int slot = event.getRawSlot();
-            if (title.equals(BW_MENU)) {
+            if (title.equals(PILLARS_MENU)) {
+                if (slot == 11) joinLuckyPillarsQueue(player);
+                else if (slot == 13) sendLuckyPillarsStatus(player);
+                else if (slot == 15) leaveLuckyPillars(player);
+                player.closeInventory();
+            } else if (title.equals(BW_MENU)) {
                 if (slot == 11) queueBedWars(player, 1);
                 else if (slot == 13) queueBedWars(player, 2);
                 else if (slot == 15) queueBedWars(player, 3);
@@ -707,6 +899,16 @@ public final class NebulaGames implements Listener {
     public void onBedWarsDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
         UUID id = player.getUniqueId();
+        PillarsMatch pillars = pillarsPlayers.get(id);
+        if (pillars != null && !pillars.finished) {
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+            event.setKeepInventory(true);
+            pillars.alive.remove(id);
+            player.sendMessage(PREFIX + ChatColor.RED + "You are out of this Lucky Pillars match.");
+            if (pillars.alive.size() <= 1) finishLuckyPillars(pillars);
+            return;
+        }
         BedWarsMatch match = bedWarsPlayers.get(id);
         if (match != null && !match.finished) {
             event.getDrops().clear();
@@ -738,6 +940,12 @@ public final class NebulaGames implements Listener {
     public void onRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
+        PillarsMatch pillars = pillarsPlayers.get(id);
+        if (pillars != null) {
+            event.setRespawnLocation(lobby);
+            runRespawnRestore(player, lobby);
+            return;
+        }
         BedWarsMatch bw = bedWarsPlayers.get(id);
         if (bw != null) {
             if (bw.finished || (bw.red.contains(id) ? !bw.redAlive.contains(id) : !bw.blueAlive.contains(id))) {
@@ -779,6 +987,15 @@ public final class NebulaGames implements Listener {
         UUID id = player.getUniqueId();
         leaveBedWarsQueue(player);
         leaveDuelQueue(player);
+        pillarsQueue.remove(id);
+        if (pillarsQueue.size() < 2) cancelPillarsCountdown();
+        PillarsMatch pillars = pillarsPlayers.remove(id);
+        if (pillars != null) {
+            pillars.alive.remove(id);
+            PlayerSnapshot pillarsSnapshot = snapshots.remove(id);
+            if (pillarsSnapshot != null) pillarsSnapshot.restore(player);
+            if (!pillars.finished && pillars.alive.size() <= 1) finishLuckyPillars(pillars);
+        }
         BedWarsMatch bw = bedWarsPlayers.get(id);
         if (bw != null && !bw.finished) {
             boolean red = bw.red.contains(id);
@@ -802,6 +1019,14 @@ public final class NebulaGames implements Listener {
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
+        PillarsMatch pillars = pillarsPlayers.get(id);
+        if (pillars != null && !pillars.finished && event.getFrom().equals(pillars.world)) {
+            pillars.alive.remove(id);
+            PlayerSnapshot snapshot = snapshots.remove(id);
+            pillarsPlayers.remove(id);
+            if (snapshot != null) snapshot.restore(player);
+            if (pillars.alive.size() <= 1) finishLuckyPillars(pillars);
+        }
         BedWarsMatch bw = bedWarsPlayers.get(id);
         if (bw != null && !bw.finished && event.getFrom().equals(bw.world)) {
             boolean red = bw.red.contains(id);
@@ -904,6 +1129,14 @@ public final class NebulaGames implements Listener {
         boolean blueBedAlive = true;
         boolean finished = false;
         BedWarsMatch(World world, int teamSize) { this.world = world; this.teamSize = teamSize; }
+    }
+
+    private static final class PillarsMatch {
+        final World world;
+        final Set<UUID> all = new LinkedHashSet<>();
+        final Set<UUID> alive = new LinkedHashSet<>();
+        boolean finished = false;
+        PillarsMatch(World world) { this.world = world; }
     }
 
     private static final class DuelMatch {
