@@ -195,6 +195,10 @@ jobs:
           install_modrinth_plugin chunky plugins/Chunky.jar
           # PlayerViewDistance reduces unnecessary per-player chunk loading on Paper 1.21.11.
           install_modrinth_plugin playerviewdistance plugins/PlayerViewDistance.jar
+          # LagTrace records the chunks/entities/redstone behind lag spikes for later admin review.
+          install_modrinth_plugin lagtrace-loopdev plugins/LagTrace.jar
+          # TickWarden monitors tick health and applies reversible performance safeguards.
+          install_modrinth_plugin tickwarden plugins/TickWarden.jar
 
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
           rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
@@ -292,6 +296,8 @@ jobs:
             "plugins/VitaminMCP.jar"
             "plugins/Chunky.jar"
             "plugins/PlayerViewDistance.jar"
+            "plugins/LagTrace.jar"
+            "plugins/TickWarden.jar"
             "plugins/xmoney-1.0.1.jar"
           )
           missing=0
