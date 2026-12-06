@@ -280,20 +280,12 @@ public final class NebulaHud implements Listener {
         String worldName = player.getWorld().equals(lobby.getWorld()) ? "Lobby" : player.getWorld().getName();
         List<String> lines = new ArrayList<>();
         lines.add(ChatColor.DARK_GRAY + "----------------");
-        lines.add(ChatColor.GRAY + "Rank: " + rankColor(getRank(player)) + rankDisplay(getRank(player)));
+        String rank = getRank(player);
+        lines.add(ChatColor.GRAY + "Rank: " + rankPrefix(rank) + rankDisplay(rank));
         lines.add(ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size() + "/20");
-        lines.add(ChatColor.GRAY + "ELO: " + ChatColor.AQUA + getElo(player.getUniqueId()));
         lines.add(ChatColor.GRAY + "RAM: " + ChatColor.AQUA + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
         lines.add(ChatColor.GRAY + "World: " + ChatColor.YELLOW + worldName);
         lines.add(ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
-        lines.add(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "TOP ELO");
-        List<EloEntry> leaders = topEloPlayers();
-        for (int i = 0; i < Math.min(3, leaders.size()); i++) {
-            EloEntry entry = leaders.get(i);
-            String rank = getStoredRank(entry.id());
-            String name = entry.name().length() > 12 ? entry.name().substring(0, 12) : entry.name();
-            lines.add(ChatColor.GOLD + "#" + (i + 1) + " " + rankPrefix(rank) + name + ChatColor.GRAY + " " + ChatColor.AQUA + entry.elo());
-        }
         lines.add(ChatColor.DARK_PURPLE + "nebulanetwork");
         int score = lines.size();
         for (String line : lines) objective.getScore(line).setScore(score--);
