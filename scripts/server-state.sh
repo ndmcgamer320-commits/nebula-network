@@ -66,6 +66,7 @@ restore_snapshot() {
   set -e
   if [ "$rc" -eq 2 ]; then
     echo "No repository snapshot branch exists yet; keeping the Actions cache/first-run files."
+    remove_unshareable_files
     return 0
   elif [ "$rc" -ne 0 ]; then
     echo "::error::Could not check the server-backup branch (git exit $rc). Refusing to start with an uncertain restore."
