@@ -120,8 +120,8 @@ commands:
     description: Enter safe creative arena edit mode.
     usage: /arena edit [world|off]
   pillars:
-    description: Configure Lucky Pillars interval and eight spawn locations.
-    usage: /pillars [menu|interval <seconds>|setspawn <1-8>|info]
+    description: Join Lucky Pillars matchmaking or configure its arena.
+    usage: /pillars [queue|leave|status|menu|interval <seconds>|setspawn <1-8>|info]
   display:
     description: Place a leaderboard, ELO or rank hologram.
     usage: /display <leaderboard|elo|rank>
