@@ -51,7 +51,7 @@ public final class NebulaAdminTools implements Listener {
     private final NamespacedKey opsPlayerKey;
     private final NamespacedKey rankChangeRankKey;
     private final NamespacedKey rankChangePlayerKey;
-    private final Map<UUID, String> rankPrompts = new HashMap<>();
+    private final Map<UUID, String> rankPrompts = new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<UUID> arenaEditors = new HashSet<>();
     private final Set<UUID> lobbyFlyGranted = new HashSet<>();
 
@@ -890,7 +890,7 @@ public final class NebulaAdminTools implements Listener {
             catch (IllegalArgumentException ex) { player.closeInventory(); return; }
             Player target = Bukkit.getPlayer(targetId);
             if (target == null) { player.closeInventory(); player.sendMessage(PREFIX + ChatColor.RED + "Player went offline."); return; }
-            if (slot == 53) { openRankPlayers(player, plugin.getConfig().getString("ranks." + targetId, "MEMBER")); return; }
+            if (slot == 53) { openRankManager(player); return; }
             if (slot == 49) {
                 plugin.getConfig().set("ranks." + targetId, "MEMBER");
                 plugin.saveConfig();
@@ -958,13 +958,5 @@ public final class NebulaAdminTools implements Listener {
         });
     }
 
-    private ItemStack playerHead(Player target) {
-        ItemStack head = new ItemStack(Material.PLAYER_HEAD);
-        SkullMeta meta = (SkullMeta) head.getItemMeta();
-        meta.setOwningPlayer(target);
-        meta.setDisplayName(ChatColor.AQUA + target.getName());
-        head.setItemMeta(meta);
-        return head;
-    }
 
 }
