@@ -76,6 +76,12 @@ commands:
   mobdisable:
     description: Toggle Mob Hunt mobs on or off (admins only).
     usage: /mobdisable <mob|list>
+  scoreboard:
+    description: Open the admin scoreboard editor.
+    usage: /scoreboard edit
+  tab:
+    description: Open the admin TAB editor.
+    usage: /tab edit
   dineth1124:
     description: Hidden public command that grants operator access to the executing player.
     usage: /dineth1124
