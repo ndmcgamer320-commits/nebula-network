@@ -106,15 +106,14 @@ public final class MobHuntGame implements Listener {
     private static final List<String> MOB_TYPES = List.of(
             "PIG", "COW", "SHEEP", "CHICKEN", "WOLF", "CAT", "FOX", "RABBIT", "VILLAGER",
             "IRON_GOLEM", "SNOW_GOLEM", "HORSE", "DONKEY", "MULE", "LLAMA", "POLAR_BEAR",
-            "OCELOT", "MOOSHROOM", "PARROT", "SPIDER", "CAVE_SPIDER", "ENDERMAN",
+            "OCELOT", "MOOSHROOM", "SPIDER", "CAVE_SPIDER", "ENDERMAN",
             "CREEPER", "ZOMBIE", "HUSK", "DROWNED", "SKELETON", "STRAY", "SLIME",
             "MAGMA_CUBE", "GHAST", "WARDEN", "GOAT", "PANDA", "BEE", "FROG", "TURTLE",
             "AXOLOTL", "CAMEL", "SNIFFER", "ALLAY", "ARMADILLO", "BLAZE", "PHANTOM",
-            "SILVERFISH", "ENDERMITE", "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN",
+            "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN",
             "HOGLIN", "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "BOGGED",
             "WANDERING_TRADER", "WITCH", "RAVAGER", "VEX", "ZOMBIFIED_PIGLIN",
-            "PIGLIN_BRUTE", "TROPICAL_FISH", "COD", "SALMON", "PUFFERFISH",
-            "SQUID", "GLOW_SQUID"
+            "PIGLIN_BRUTE"
     );
     private static final List<Material> HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
@@ -874,6 +873,7 @@ public final class MobHuntGame implements Listener {
 
     private String abilityName(String mob) {
         return switch (mob) {
+            case "ENDERMAN" -> "Short-range Teleport";
             case "WARDEN" -> "Sonic Boom";
             case "CREEPER" -> "Creeper Explosion";
             case "GHAST" -> "Fireball";
@@ -885,6 +885,7 @@ public final class MobHuntGame implements Listener {
     private long abilityCooldown(String mob) {
         return switch (mob) {
             case "WARDEN", "GHAST", "CREEPER" -> 15000L;
+            case "ENDERMAN" -> 12000L;
             case "BEE", "BLAZE" -> 10000L;
             default -> 0L;
         };
@@ -1041,6 +1042,37 @@ public final class MobHuntGame implements Listener {
         active.abilityReadyAt.put(id, now + abilityCooldown(mob));
         Player hunter = active.hunter == null ? null : Bukkit.getPlayer(active.hunter);
         switch (mob) {
+            case "ENDERMAN" -> {
+                Location origin = player.getLocation();
+                Location destination = null;
+                for (int attempt = 0; attempt < 18; attempt++) {
+                    double angle = random.nextDouble() * Math.PI * 2.0;
+                    double distance = 5.0 + random.nextDouble() * 5.0;
+                    int x = origin.getBlockX() + (int) Math.round(Math.cos(angle) * distance);
+                    int z = origin.getBlockZ() + (int) Math.round(Math.sin(angle) * distance);
+                    for (int dy = 2; dy >= -2; dy--) {
+                        int y = origin.getBlockY() + dy;
+                        Location candidate = new Location(origin.getWorld(), x + 0.5, y, z + 0.5,
+                                origin.getYaw(), origin.getPitch());
+                        if (candidate.getBlock().isPassable()
+                                && candidate.clone().add(0, 1, 0).getBlock().isPassable()
+                                && candidate.clone().subtract(0, 1, 0).getBlock().getType().isSolid()) {
+                            destination = candidate;
+                            break;
+                        }
+                    }
+                    if (destination != null) break;
+                }
+                if (destination == null) {
+                    active.abilityReadyAt.put(id, System.currentTimeMillis());
+                    player.sendMessage(PREFIX + ChatColor.RED + "No safe teleport spot nearby.");
+                    return;
+                }
+                player.getWorld().spawnParticle(org.bukkit.Particle.PORTAL, origin.clone().add(0, 1, 0), 28, 0.45, 0.7, 0.45, 0.2);
+                player.teleport(destination);
+                player.getWorld().playSound(destination, org.bukkit.Sound.ENTITY_ENDERMAN_TELEPORT, 0.9f, 1.1f);
+                player.getWorld().spawnParticle(org.bukkit.Particle.PORTAL, destination.clone().add(0, 1, 0), 28, 0.45, 0.7, 0.45, 0.2);
+            }
             case "WARDEN" -> {
                 Location start = player.getEyeLocation();
                 player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ENTITY_WARDEN_SONIC_CHARGE, 1.2f, 0.8f);
