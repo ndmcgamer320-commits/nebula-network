@@ -1,6 +1,7 @@
 package net.nebula.core;
 
 import java.util.*;
+import java.io.File;
 import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.event.NPCRightClickEvent;
 import net.citizensnpcs.api.npc.NPC;
@@ -18,6 +19,8 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scoreboard.*;
 import org.bukkit.Statistic;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 
 /** Rank, TAB, sidebar, spawn effects and skinned lobby NPC presentation. */
 public final class NebulaHud implements Listener {
@@ -29,11 +32,15 @@ public final class NebulaHud implements Listener {
     private final Map<Integer, String> npcActions = new HashMap<>();
     private final Map<UUID, Scoreboard> scoreboards = new HashMap<>();
     private final Map<UUID, List<String>> previousLines = new HashMap<>();
+    private final File statsFile;
+    private YamlConfiguration statsData;
 
     public NebulaHud(NebulaCore plugin, Location lobby) {
         this.plugin = plugin;
         this.lobby = lobby.clone();
         this.leaderboardKey = new NamespacedKey(plugin, "playtime_leaderboard");
+        this.statsFile = new File(plugin.getDataFolder(), "network-data.yml");
+        this.statsData = YamlConfiguration.loadConfiguration(statsFile);
     }
 
     public void updateLobby(Location newLobby) {
@@ -71,7 +78,10 @@ public final class NebulaHud implements Listener {
                 updateSidebar(player);
             }
         }, 20L, 40L);
-        Bukkit.getScheduler().runTaskTimer(plugin, this::refreshLeaderboardHologram, 100L, 1200L);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            reloadNetworkStats();
+            refreshLeaderboardHologram();
+        }, 100L, 1200L);
     }
 
     private boolean isLobby(Location location) {
@@ -249,13 +259,15 @@ public final class NebulaHud implements Listener {
     }
 
     private void updateSidebar(Player player) {
-        if (!plugin.getConfig().getBoolean("player-settings." + player.getUniqueId() + ".scoreboard", true)) {
-            Objective hidden = player.getScoreboard().getObjective("nebula");
-            if (hidden != null) hidden.setDisplaySlot(null);
-            return;
-        }
         UUID id = player.getUniqueId();
         Scoreboard board = scoreboards.computeIfAbsent(id, ignored -> Bukkit.getScoreboardManager().getNewScoreboard());
+        updateNameTagTeams(board);
+        if (!plugin.getConfig().getBoolean("player-settings." + player.getUniqueId() + ".scoreboard", true)) {
+            Objective hidden = board.getObjective("nebula");
+            if (hidden != null) hidden.setDisplaySlot(null);
+            if (player.getScoreboard() != board) player.setScoreboard(board);
+            return;
+        }
         Objective objective = board.getObjective("nebula");
         if (objective == null) {
             objective = board.registerNewObjective("nebula", "dummy", ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA");
@@ -266,15 +278,23 @@ public final class NebulaHud implements Listener {
 
         Runtime runtime = Runtime.getRuntime();
         String worldName = player.getWorld().equals(lobby.getWorld()) ? "Lobby" : player.getWorld().getName();
-        List<String> lines = List.of(
-                ChatColor.DARK_GRAY + "----------------",
-                ChatColor.GRAY + "Rank: " + rankColor(getRank(player)) + rankDisplay(getRank(player)),
-                ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size() + "/20",
-                ChatColor.GRAY + "RAM: " + ChatColor.AQUA + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB",
-                ChatColor.GRAY + "World: " + ChatColor.YELLOW + worldName,
-                ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)),
-                ChatColor.DARK_PURPLE + "nebulanetwork"
-        );
+        List<String> lines = new ArrayList<>();
+        lines.add(ChatColor.DARK_GRAY + "----------------");
+        lines.add(ChatColor.GRAY + "Rank: " + rankColor(getRank(player)) + rankDisplay(getRank(player)));
+        lines.add(ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size() + "/20");
+        lines.add(ChatColor.GRAY + "ELO: " + ChatColor.AQUA + getElo(player.getUniqueId()));
+        lines.add(ChatColor.GRAY + "RAM: " + ChatColor.AQUA + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
+        lines.add(ChatColor.GRAY + "World: " + ChatColor.YELLOW + worldName);
+        lines.add(ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
+        lines.add(ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "TOP ELO");
+        List<EloEntry> leaders = topEloPlayers();
+        for (int i = 0; i < Math.min(3, leaders.size()); i++) {
+            EloEntry entry = leaders.get(i);
+            String rank = getStoredRank(entry.id());
+            String name = entry.name().length() > 12 ? entry.name().substring(0, 12) : entry.name();
+            lines.add(ChatColor.GOLD + "#" + (i + 1) + " " + rankPrefix(rank) + name + ChatColor.GRAY + " " + ChatColor.AQUA + entry.elo());
+        }
+        lines.add(ChatColor.DARK_PURPLE + "nebulanetwork");
         int score = lines.size();
         for (String line : lines) objective.getScore(line).setScore(score--);
         previousLines.put(id, lines);
@@ -289,6 +309,59 @@ public final class NebulaHud implements Listener {
         int minutes = Math.max(0, ticks) / 1200;
         int hours = minutes / 60;
         return hours + "h " + (minutes % 60) + "m";
+    }
+
+    private record EloEntry(UUID id, String name, int elo) {}
+
+    private void reloadNetworkStats() {
+        statsData = YamlConfiguration.loadConfiguration(statsFile);
+    }
+
+    private int getElo(UUID id) {
+        return statsData.getInt("players." + id + ".elo", 1000);
+    }
+
+    private String getStoredRank(UUID id) {
+        return normalizeRank(plugin.getConfig().getString("ranks." + id, "MEMBER"));
+    }
+
+    private List<EloEntry> topEloPlayers() {
+        ConfigurationSection players = statsData.getConfigurationSection("players");
+        if (players == null) return List.of();
+        List<EloEntry> entries = new ArrayList<>();
+        for (String raw : players.getKeys(false)) {
+            try {
+                UUID id = UUID.fromString(raw);
+                String name = statsData.getString("players." + raw + ".name");
+                if (name == null || name.isBlank()) name = Bukkit.getOfflinePlayer(id).getName();
+                if (name != null && !name.isBlank()) entries.add(new EloEntry(id, name,
+                        statsData.getInt("players." + raw + ".elo", 1000)));
+            } catch (IllegalArgumentException ignored) { }
+        }
+        entries.sort(Comparator.comparingInt(EloEntry::elo).reversed()
+                .thenComparing(EloEntry::name, String.CASE_INSENSITIVE_ORDER));
+        return entries.stream().limit(10).toList();
+    }
+
+    private void updateNameTagTeams(Scoreboard board) {
+        for (Team old : new ArrayList<>(board.getTeams())) {
+            if (old.getName().startsWith("nebula_r")) old.unregister();
+        }
+        Map<String, Team> teams = new HashMap<>();
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            String rank = getRank(online);
+            String key = "nebula_r" + Integer.toHexString(rank.hashCode());
+            Team team = teams.get(key);
+            if (team == null) {
+                team = board.registerNewTeam(key);
+                String prefix = rankPrefix(rank);
+                if (prefix.length() > 64) prefix = prefix.substring(0, 64);
+                team.setPrefix(prefix);
+                team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.ALWAYS);
+                teams.put(key, team);
+            }
+            team.addEntry(online.getName());
+        }
     }
 
     private int playtimeTicks(OfflinePlayer player) {
@@ -309,23 +382,37 @@ public final class NebulaHud implements Listener {
     }
 
     private void openLeaderboard(Player player) {
-        Inventory inventory = Bukkit.createInventory(null, 27, LEADERBOARD_TITLE);
-        List<OfflinePlayer> top = topPlayers();
-        if (top.isEmpty()) {
-            inventory.setItem(13, named(Material.BOOK, ChatColor.YELLOW + "No playtime records yet", "Play on the network to appear here."));
-        } else {
-            int[] slots = {10, 12, 14, 16, 22};
-            for (int i = 0; i < top.size(); i++) {
-                OfflinePlayer entry = top.get(i);
-                ItemStack head = new ItemStack(Material.PLAYER_HEAD);
-                SkullMeta meta = (SkullMeta) head.getItemMeta();
-                meta.setOwningPlayer(entry);
-                meta.setDisplayName(ChatColor.GOLD + "#" + (i + 1) + " " + entry.getName());
-                meta.setLore(List.of(ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(playtimeTicks(entry))));
-                head.setItemMeta(meta);
-                inventory.setItem(slots[i], head);
-            }
+        Inventory inventory = Bukkit.createInventory(null, 54, LEADERBOARD_TITLE);
+        List<EloEntry> eloTop = topEloPlayers();
+        int[] eloSlots = {10, 12, 14, 16, 22};
+        for (int i = 0; i < Math.min(5, eloTop.size()); i++) {
+            EloEntry entry = eloTop.get(i);
+            String rank = getStoredRank(entry.id());
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            SkullMeta meta = (SkullMeta) head.getItemMeta();
+            meta.setOwningPlayer(Bukkit.getOfflinePlayer(entry.id()));
+            meta.setDisplayName(ChatColor.GOLD + "#" + (i + 1) + " " + rankPrefix(rank) + entry.name());
+            meta.setLore(List.of(ChatColor.GRAY + "Rank: " + rankColor(rank) + rankDisplay(rank),
+                    ChatColor.GRAY + "ELO: " + ChatColor.AQUA + entry.elo()));
+            head.setItemMeta(meta);
+            inventory.setItem(eloSlots[i], head);
         }
+        inventory.setItem(4, named(Material.NETHER_STAR, ChatColor.LIGHT_PURPLE + "TOP ELO", "Offline players are included."));
+        List<OfflinePlayer> timeTop = topPlayers();
+        int[] timeSlots = {28, 30, 32, 34, 40};
+        for (int i = 0; i < Math.min(5, timeTop.size()); i++) {
+            OfflinePlayer entry = timeTop.get(i);
+            String rank = getStoredRank(entry.getUniqueId());
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            SkullMeta meta = (SkullMeta) head.getItemMeta();
+            meta.setOwningPlayer(entry);
+            meta.setDisplayName(ChatColor.GOLD + "#" + (i + 1) + " " + rankPrefix(rank) + entry.getName());
+            meta.setLore(List.of(ChatColor.GRAY + "Rank: " + rankColor(rank) + rankDisplay(rank),
+                    ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(playtimeTicks(entry))));
+            head.setItemMeta(meta);
+            inventory.setItem(timeSlots[i], head);
+        }
+        inventory.setItem(49, named(Material.CLOCK, ChatColor.LIGHT_PURPLE + "TOP PLAYTIME", "Offline players are included."));
         player.openInventory(inventory);
     }
 
@@ -345,19 +432,25 @@ public final class NebulaHud implements Listener {
             if (entity.getPersistentDataContainer().has(leaderboardKey, PersistentDataType.BYTE)) entity.remove();
         }
         StringBuilder text = new StringBuilder(ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "NEBULA LEADERBOARD\n")
-                .append(ChatColor.GRAY).append("TOP PLAYTIME\n");
-        List<OfflinePlayer> top = topPlayers();
-        if (top.isEmpty()) {
-            text.append(ChatColor.WHITE).append("Be the first to play!");
-        } else {
-            for (int i = 0; i < top.size(); i++) {
-                OfflinePlayer entry = top.get(i);
-                text.append(ChatColor.GOLD).append(i + 1).append(". ")
-                        .append(ChatColor.WHITE).append(entry.getName())
-                        .append(ChatColor.DARK_GRAY).append("  ")
-                        .append(ChatColor.GREEN).append(playtime(playtimeTicks(entry)));
-                if (i + 1 < top.size()) text.append('\n');
-            }
+                .append(ChatColor.GRAY).append("TOP ELO\n");
+        List<EloEntry> eloTop = topEloPlayers();
+        if (eloTop.isEmpty()) text.append(ChatColor.WHITE).append("No ELO records yet");
+        else for (int i = 0; i < Math.min(5, eloTop.size()); i++) {
+            EloEntry entry = eloTop.get(i);
+            String rank = getStoredRank(entry.id());
+            text.append(ChatColor.GOLD).append(i + 1).append(". ").append(rankPrefix(rank))
+                    .append(entry.name()).append(ChatColor.DARK_GRAY).append("  ")
+                    .append(ChatColor.AQUA).append(entry.elo()).append('\n');
+        }
+        text.append(ChatColor.GRAY).append("\nTOP PLAYTIME\n");
+        List<OfflinePlayer> timeTop = topPlayers();
+        for (int i = 0; i < timeTop.size(); i++) {
+            OfflinePlayer entry = timeTop.get(i);
+            String rank = getStoredRank(entry.getUniqueId());
+            text.append(ChatColor.GOLD).append(i + 1).append(". ").append(rankPrefix(rank))
+                    .append(entry.getName()).append(ChatColor.DARK_GRAY).append("  ")
+                    .append(ChatColor.GREEN).append(playtime(playtimeTicks(entry)));
+            if (i + 1 < timeTop.size()) text.append('\n');
         }
         TextDisplay display = world.spawn(lobby.clone().add(0, 5.0, -18.0), TextDisplay.class);
         display.setText(text.toString());
