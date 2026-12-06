@@ -191,6 +191,10 @@ jobs:
           install_modrinth_plugin donutsell plugins/DonutSell.jar
           # VitaminMCP provides authenticated, read-only server diagnostics by default.
           install_modrinth_plugin vitaminmcp plugins/VitaminMCP.jar
+          # Chunky pregenerates arena/world chunks so players do not trigger costly generation during play.
+          install_modrinth_plugin chunky plugins/Chunky.jar
+          # PlayerViewDistance reduces unnecessary per-player chunk loading on Paper 1.21.11.
+          install_modrinth_plugin playerviewdistance plugins/PlayerViewDistance.jar
 
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
           rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
@@ -286,6 +290,8 @@ jobs:
             "plugins/DonutShop.jar"
             "plugins/DonutSell.jar"
             "plugins/VitaminMCP.jar"
+            "plugins/Chunky.jar"
+            "plugins/PlayerViewDistance.jar"
             "plugins/xmoney-1.0.1.jar"
           )
           missing=0
