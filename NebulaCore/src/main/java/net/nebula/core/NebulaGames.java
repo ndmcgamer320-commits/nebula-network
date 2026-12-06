@@ -25,7 +25,7 @@ import org.bukkit.potion.PotionEffectType;
  */
 public final class NebulaGames implements Listener {
     private static final String BW_MENU = ChatColor.DARK_PURPLE + "BedWars Queues";
-    private static final String DUEL_MENU = ChatColor.DARK_PURPLE + "Nebula Duels";
+    private static final String DUEL_MENU = ChatColor.DARK_PURPLE + "Duels";
     private static final String EDIT_MENU = ChatColor.DARK_PURPLE + "CPvP Kit Editor";
     private static final String SHOP_MENU = ChatColor.GOLD + "BedWars Item Shop";
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
@@ -78,7 +78,7 @@ public final class NebulaGames implements Listener {
 
     public void openDuelMenu(Player player) {
         Inventory inv = Bukkit.createInventory(null, 27, DUEL_MENU);
-        inv.setItem(11, named(Material.IRON_SWORD, ChatColor.AQUA + "Player Duel Queue", "Queue for a CPvP duel against another player"));
+        inv.setItem(11, named(Material.IRON_SWORD, ChatColor.AQUA + "Player Duel Queue", "Queue for a duel against another player"));
         inv.setItem(13, named(Material.ZOMBIE_HEAD, ChatColor.GREEN + "Practice Bot", "Start a solo duel against the training bot"));
         inv.setItem(15, named(Material.CHEST, ChatColor.LIGHT_PURPLE + "Edit CPvP Kit", "Customize the kit used in duels"));
         inv.setItem(22, named(Material.BARRIER, ChatColor.RED + "Leave Queue", "Leave the duel queue"));
