@@ -189,6 +189,8 @@ jobs:
           install_modrinth_plugin donut-pay plugins/DonutPay.jar
           install_modrinth_plugin donut-shop-itzbrezz plugins/DonutShop.jar
           install_modrinth_plugin donutsell plugins/DonutSell.jar
+          # VitaminMCP provides authenticated, read-only server diagnostics by default.
+          install_modrinth_plugin vitaminmcp plugins/VitaminMCP.jar
 
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
           rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
@@ -283,6 +285,7 @@ jobs:
             "plugins/DonutPay.jar"
             "plugins/DonutShop.jar"
             "plugins/DonutSell.jar"
+            "plugins/VitaminMCP.jar"
             "plugins/xmoney-1.0.1.jar"
           )
           missing=0
