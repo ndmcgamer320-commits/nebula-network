@@ -62,6 +62,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     private NebulaNetworkFeatures networkFeatures;
     private MobHuntGame mobHunt;
     private NebulaAdminTools adminTools;
+    private NebulaHudEditor hudEditor;
     private NebulaWorldManager worldManager;
     private final Map<UUID, UUID> lastMessaged = new HashMap<>();
     private final Map<UUID, UUID> outgoingTpa = new HashMap<>();
@@ -137,6 +138,8 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         networkFeatures.enable();
         adminTools = new NebulaAdminTools(this);
         adminTools.enable();
+        hudEditor = new NebulaHudEditor(this, hud);
+        hudEditor.enable();
         worldManager = new NebulaWorldManager(this);
         worldManager.enable();
         // Mob Hunt is optional: a disguise dependency failure must never disable
@@ -1246,6 +1249,9 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
+        if (java.util.Set.of("scoreboard", "tab").contains(commandName) && hudEditor != null) {
+            return hudEditor.handleCommand(sender, commandName, args);
+        }
         if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display",
                 "rankperms", "opslist", "rankschange").contains(commandName)) {
             return adminTools.handleCommand(sender, command, args);
