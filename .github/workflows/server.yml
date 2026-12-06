@@ -16,7 +16,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 # Only one server session may run at a time, preventing two sessions from
@@ -35,7 +35,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Restore world and rank data
+      - name: Restore world and rank data (fast cache layer)
         uses: actions/cache@v4
         with:
           path: |
@@ -68,11 +68,16 @@ jobs:
             usercache.json
             whitelist.json
             banned-players.json
-            banned-ips.json
           key: nebula-server-state-${{ github.run_id }}
           restore-keys: |
             nebula-server-state-
           save-always: true
+
+      - name: Restore latest verified repository snapshot
+        run: bash scripts/server-state.sh restore
+
+      - name: Record restored-world baseline
+        run: bash scripts/server-state.sh baseline
 
       - name: Verify committed EULA and tunnel secret
         env:
@@ -353,7 +358,7 @@ jobs:
         run: |
           set -euo pipefail
           SECONDS_TO_RUN=$((RUNTIME_HOURS * 3600))
-          # Keep stdin attached so we can issue save-all flush and stop cleanly.
+          # Keep stdin attached so Paper can flush and stop before the runner exits.
           rm -f server.stdin
           mkfifo server.stdin
           java -Xms4G -Xmx10G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=150 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:InitiatingHeapOccupancyPercent=15 -XX:+AlwaysPreTouch -XX:+UseStringDeduplication -jar paper.jar --nogui < server.stdin > server-console.log 2>&1 &
@@ -361,42 +366,78 @@ jobs:
           exec 3>server.stdin
 
           SHUTDOWN_DONE=0
+          SHUTDOWN_CLEAN=1
+          server_running() {
+            local process_state
+            process_state=$(ps -o stat= -p "$SERVER_PID" 2>/dev/null || true)
+            [ -n "$process_state" ] && [[ "$process_state" != Z* ]]
+          }
+
           shutdown_server() {
             if [ "$SHUTDOWN_DONE" -eq 1 ]; then return; fi
             SHUTDOWN_DONE=1
-            if kill -0 "$SERVER_PID" 2>/dev/null; then
-              echo "Flushing all loaded worlds before shutdown..."
+            if server_running; then
+              echo "Requesting a full Paper save before shutdown..."
               printf 'save-all flush\n' >&3 || true
-              sleep 8
+              # Wait for the explicit save acknowledgement rather than relying on
+              # an arbitrary fixed delay.
+              for i in $(seq 1 30); do
+                if grep -Eqi 'Saved the game|Saved the world' server-console.log 2>/dev/null; then
+                  break
+                fi
+                sleep 1
+              done
+              if ! grep -Eqi 'Saved the game|Saved the world' server-console.log 2>/dev/null; then
+                echo "::warning::Paper save acknowledgement was not found; the post-stop file checks will decide whether this snapshot is safe."
+              fi
+
               printf 'stop\n' >&3 || true
-              # Allow Paper enough time to save region, player and plugin data.
+              # Allow Paper up to three minutes to flush region, player and plugin data.
               for i in $(seq 1 90); do
-                kill -0 "$SERVER_PID" 2>/dev/null || break
+                server_running || break
                 sleep 2
               done
-              if kill -0 "$SERVER_PID" 2>/dev/null; then
-                echo "::warning::Paper did not stop within 180 seconds; requesting graceful process termination."
+              if server_running; then
+                echo "::error::Paper did not stop after the save/stop commands. Not publishing a repository snapshot."
+                SHUTDOWN_CLEAN=0
                 kill -TERM "$SERVER_PID" 2>/dev/null || true
                 for i in $(seq 1 30); do
-                  kill -0 "$SERVER_PID" 2>/dev/null || break
+                  server_running || break
                   sleep 2
                 done
               fi
-              if kill -0 "$SERVER_PID" 2>/dev/null; then
-                echo "::error::Paper did not exit after the save/stop sequence."
+              if server_running; then
+                echo "::error::Paper required a force kill; the current snapshot will not be published."
+                SHUTDOWN_CLEAN=0
                 kill -KILL "$SERVER_PID" 2>/dev/null || true
               fi
             fi
           }
 
-          trap 'shutdown_server; exit 0' TERM INT
+          handle_signal() {
+            local exit_code="$1"
+            shutdown_server
+            wait "$SERVER_PID" 2>/dev/null || true
+            if [ "$SHUTDOWN_CLEAN" -eq 1 ] && ! server_running; then
+              echo "server_stopped=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "server_stopped=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit "$exit_code"
+          }
+
+          trap 'handle_signal 130' INT
+          trap 'handle_signal 143' TERM
           trap shutdown_server EXIT
+
           END=$(( $(date +%s) + SECONDS_TO_RUN ))
-          while kill -0 "$SERVER_PID" 2>/dev/null && [ "$(date +%s)" -lt "$END" ]; do sleep 15; done
+          while server_running && [ "$(date +%s)" -lt "$END" ]; do
+            sleep 15
+          done
 
           # Only a normal runtime timeout requests an automatic restart.
-          # A manual /stop or an unexpected server exit leaves this false.
-          if kill -0 "$SERVER_PID" 2>/dev/null; then
+          # Manual /stop or an unexpected process exit leaves this false.
+          if server_running; then
             echo "Runtime timer expired; the server will save and stop before restart."
             echo "restart_requested=true" >> "$GITHUB_OUTPUT"
           else
@@ -405,26 +446,40 @@ jobs:
           fi
 
           shutdown_server
-          wait "$SERVER_PID" || true
-          trap - EXIT TERM INT
+          set +e
+          wait "$SERVER_PID"
+          SERVER_EXIT=$?
+          set -e
+
+          if [ "$SHUTDOWN_CLEAN" -eq 1 ] && ! server_running; then
+            echo "server_stopped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "server_stopped=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          trap - EXIT INT TERM
           exec 3>&-
-          echo "Paper exited after flushing the active worlds. The Actions cache will save this session's world files."
+          rm -f server.stdin
+          if [ "$SERVER_EXIT" -ne 0 ]; then
+            echo "::error::Paper exited with code $SERVER_EXIT. The snapshot step will run only if the process stopped without a forced kill and all file rechecks pass."
+            exit "$SERVER_EXIT"
+          fi
+          echo "Paper exited cleanly after flushing the active worlds."
 
-      - name: Collect Playit logs
-        if: always()
-        run: docker logs playit > playit.log 2>&1 || true
+      - name: Verify and publish the latest server snapshot
+        if: ${{ always() && steps.run-server.outputs.server_stopped == 'true' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/server-state.sh backup
 
-      - name: Upload logs
-        if: always()
+      - name: Upload backup verification report
+        if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: nebula-network-session-logs
-          path: |
-            logs/
-            server-console.log
-            playit.log
+          name: nebula-network-backup-report
+          path: ${{ runner.temp }}/nebula-state-report.txt
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 7
 
   restart:
     name: Restart server automatically
