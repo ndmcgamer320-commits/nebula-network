@@ -372,6 +372,18 @@ public final class NebulaCore extends JavaPlugin implements Listener {
 
     @EventHandler public void onPlayerTeleport(PlayerTeleportEvent e) {
         if (e.getTo() == null) return;
+        Location destination = e.getTo();
+        if (lobby != null && destination.getWorld() != null
+                && destination.getWorld().equals(lobby.getWorld())
+                && destination.distanceSquared(lobby) <= 10000) {
+            Player teleported = e.getPlayer();
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (teleported.isOnline() && teleported.getWorld().equals(lobby.getWorld())
+                        && teleported.getLocation().distanceSquared(lobby) <= 10000) {
+                    applyLobbyFlight(teleported);
+                }
+            }, 2L);
+        }
         if (isSurvivalOne(e.getFrom().getWorld()) && !isSurvivalOne(e.getTo().getWorld())
                 && isEconomyMenu(e.getPlayer().getOpenInventory())) {
             e.setCancelled(true);
