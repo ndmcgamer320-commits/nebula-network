@@ -11,3 +11,13 @@ plugins/*/
 !plugins/README.md
 target/
 .DS_Store
+lobby/
+survival_*/
+bedwars_*/
+pillars_*/
+duel_arena/
+mob_hunt*/
+server-console.log
+playit.log
+banned-ips.json
+server-snapshot/
