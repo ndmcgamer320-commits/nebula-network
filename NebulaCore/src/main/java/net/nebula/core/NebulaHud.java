@@ -240,8 +240,8 @@ public final class NebulaHud implements Listener {
         long used = runtime.totalMemory() - runtime.freeMemory();
         long max = runtime.maxMemory();
         String memory = gb(used) + "/" + gb(max) + " GB";
-        String headerText = plugin.getConfig().getString("hud.tab.header", "✦ NEBULA NETWORK ✦\\nSurvival  •  Games  •  Community");
-        String footerText = plugin.getConfig().getString("hud.tab.footer", "Online: " + Bukkit.getOnlinePlayers().size() + "  |  RAM: " + memory + "\\nHave a great time!");
+        String headerText = plugin.getConfig().getString("hud.tab.header", "✦ NEBULA NETWORK ✦\nSurvival  •  Games  •  Community");
+        String footerText = plugin.getConfig().getString("hud.tab.footer", "Online: " + Bukkit.getOnlinePlayers().size() + "  |  RAM: " + memory + "\nHave a great time!");
         ChatColor headerColor = hudColor("hud.tab.header-color", ChatColor.DARK_PURPLE);
         ChatColor footerColor = hudColor("hud.tab.footer-color", ChatColor.GRAY);
         String header = headerColor + "" + ChatColor.BOLD + formatRankText(headerText);
@@ -274,6 +274,8 @@ public final class NebulaHud implements Listener {
             objective = board.registerNewObjective("nebula", "dummy", hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "" + ChatColor.BOLD + formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA")));
             objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         }
+        objective.setDisplayName(hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "" + ChatColor.BOLD
+                + formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA")));
         List<String> old = previousLines.getOrDefault(id, List.of());
         for (String line : old) board.resetScores(line);
 
