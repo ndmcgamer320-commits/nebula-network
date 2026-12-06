@@ -794,6 +794,7 @@ public final class NebulaAdminTools implements Listener {
                 "Type a prefix in chat.", "Supports & formatting, § codes and RGB: &#RRGGBB"));
         inv.setItem(12, item(Material.WRITABLE_BOOK, "Change display name", "Type the display name in chat."));
         inv.setItem(14, item(Material.PLAYER_HEAD, "Assign this rank to a player", "Choose an online player."));
+        inv.setItem(16, item(Material.PAINTING, "Change rank colour", "Type a colour in chat.", "RGB: &#RRGGBB or #RRGGBB", "Legacy: &a, &c, &l, &n, &o, &m, &r"));
         inv.setItem(22, item(Material.TNT, "Delete rank", "Owner only. Built-in ranks are protected."));
         inv.setItem(26, item(Material.ARROW, "Back"));
         player.openInventory(inv);
@@ -861,6 +862,7 @@ public final class NebulaAdminTools implements Listener {
             if (slot == 10) beginRankPrompt(player, "PREFIX", rank);
             else if (slot == 12) beginRankPrompt(player, "DISPLAY", rank);
             else if (slot == 14) openRankPlayers(player, rank);
+            else if (slot == 16) beginRankPrompt(player, "COLOR", rank);
             else if (slot == 22) {
                 if (!isOwner(player)) { player.sendMessage(PREFIX + ChatColor.RED + "Only the Owner can delete ranks."); return; }
                 if (Set.of("OWNER", "ADMIN", "MEMBER").contains(rank.toUpperCase(Locale.ROOT))) {
@@ -922,6 +924,7 @@ public final class NebulaAdminTools implements Listener {
             case "CREATE" -> "Type a new rank ID (letters, numbers, underscore; 2-16 chars).";
             case "PREFIX" -> "Type the prefix. Example: &#FF00FF&l[VIP] &r";
             case "DISPLAY" -> "Type the display name for this rank.";
+            case "COLOR" -> "Type the rank colour, e.g. &#A855F7 or &d. Formatting codes are supported too.";
             default -> "Type the new rank ID.";
         } + ChatColor.GRAY + " Type cancel to stop.");
     }
@@ -949,12 +952,17 @@ public final class NebulaAdminTools implements Listener {
                 plugin.saveConfig();
                 player.sendMessage(PREFIX + ChatColor.GREEN + "Created rank " + key + ".");
                 openRankEditor(player, key);
-            } else if (type.equals("PREFIX") || type.equals("DISPLAY")) {
+            } else if (type.equals("PREFIX") || type.equals("DISPLAY") || type.equals("COLOR")) {
                 if (message.length() > 64 || message.isBlank()) { player.sendMessage(PREFIX + ChatColor.RED + "Text must be 1-64 characters."); openRankEditor(player, rank); return; }
-                plugin.getConfig().set("rank-settings." + rank + (type.equals("PREFIX") ? ".prefix" : ".display"), formatRankText(message));
+                String setting = switch (type) {
+                    case "PREFIX" -> "prefix";
+                    case "DISPLAY" -> "display";
+                    default -> "color";
+                };
+                plugin.getConfig().set("rank-settings." + rank + "." + setting, formatRankText(message));
                 plugin.saveConfig();
                 for (Player online : Bukkit.getOnlinePlayers()) ((NebulaCore) plugin).refreshRankDisplay(online);
-                player.sendMessage(PREFIX + ChatColor.GREEN + "Updated " + rank + " " + type.toLowerCase(Locale.ROOT) + ".");
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Updated " + rank + " " + setting + ".");
                 openRankEditor(player, rank);
             }
         });
