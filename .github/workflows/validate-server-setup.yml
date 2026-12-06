@@ -99,6 +99,20 @@ jobs:
           if "floodgate" in workflow_path.read_text(encoding="utf-8").lower():
               raise SystemExit("Floodgate was found, but it was not requested.")
 
+          state_script = Path("scripts/server-state.sh")
+          if not state_script.is_file():
+              raise SystemExit("The persistent server-state script is missing.")
+          state_source = state_script.read_text(encoding="utf-8")
+          for item in ("restore_snapshot", "make_baseline", "backup_snapshot",
+                       "server-backup", "archive_sha256", "banned-ips.json"):
+              if item not in state_source:
+                  raise SystemExit(f"Server-state protection is missing: {item}")
+          for item in ("contents: write", "scripts/server-state.sh restore",
+                       "scripts/server-state.sh baseline", "scripts/server-state.sh backup",
+                       "server_stopped == 'true'"):
+              if item not in workflow_path.read_text(encoding="utf-8"):
+                  raise SystemExit(f"Persistent server workflow wiring is missing: {item}")
+
           server_run = next(
               (step for step in steps if step.get("name") == "Run Minecraft server and save the active world"),
               None,
@@ -116,7 +130,8 @@ jobs:
 
           export NEBULA_INSTALLER="$RUNNER_TEMP/nebula-plugin-installer.sh"
           bash -n "$RUNNER_TEMP/nebula-plugin-installer.sh"
-          echo "Plugin installer shell syntax is valid."
+          bash -n scripts/server-state.sh
+          echo "Plugin installer and persistent server-state script shell syntax are valid."
 
       - name: Dry-run the actual plugin installation and config edits
         shell: bash
