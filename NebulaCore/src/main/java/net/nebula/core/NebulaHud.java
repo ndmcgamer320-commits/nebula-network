@@ -150,7 +150,7 @@ public final class NebulaHud implements Listener {
     public void handleRankCommand(CommandSender sender, String[] args) {
         if (args.length == 0) {
             if (sender instanceof Player player) {
-                sender.sendMessage(PREFIX + "Your rank: " + rankColor(getRank(player)) + getRank(player));
+                sender.sendMessage(PREFIX + "Your rank: " + rankColor(getRank(player)) + rankDisplay(getRank(player)));
             } else {
                 sender.sendMessage(PREFIX + "Usage: /rank <online-player> <OWNER|ADMIN|MVP|VIP|FRIENDS|MEMBER>");
             }
@@ -189,6 +189,8 @@ public final class NebulaHud implements Listener {
     }
 
     private String rankColor(String rank) {
+        String configured = plugin.getConfig().getString("rank-settings." + rank + ".color");
+        if (configured != null && !configured.isBlank()) return formatRankText(configured);
         return switch (rank) {
             case "OWNER" -> ChatColor.GOLD.toString();
             case "ADMIN" -> ChatColor.RED.toString();
@@ -200,14 +202,26 @@ public final class NebulaHud implements Listener {
     }
 
     private String rankPrefix(String rank) {
-        return switch (rank) {
-            case "OWNER" -> ChatColor.GOLD + "[OWNER] ";
-            case "ADMIN" -> ChatColor.RED + "[ADMIN] ";
-            case "MVP" -> ChatColor.LIGHT_PURPLE + "[MVP] ";
-            case "VIP" -> ChatColor.AQUA + "[VIP] ";
-            case "FRIENDS" -> ChatColor.GREEN + "[FRIENDS] ";
-            default -> ChatColor.GRAY + "[MEMBER] ";
-        };
+        String configured = plugin.getConfig().getString("rank-settings." + rank + ".prefix");
+        if (configured != null) return formatRankText(configured);
+        return ChatColor.GRAY + "[" + rank + "] ";
+    }
+
+    private String rankDisplay(String rank) {
+        return formatRankText(plugin.getConfig().getString("rank-settings." + rank + ".display", rank));
+    }
+
+    public static String formatRankText(String input) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?i)(?:&#|#)([0-9a-f]{6})").matcher(input);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            String hex = matcher.group(1);
+            StringBuilder legacy = new StringBuilder("§x");
+            for (char c : hex.toCharArray()) legacy.append('§').append(c);
+            matcher.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(legacy.toString()));
+        }
+        matcher.appendTail(out);
+        return ChatColor.translateAlternateColorCodes('&', out.toString());
     }
 
     private void updateTab(Player player) {
@@ -254,7 +268,7 @@ public final class NebulaHud implements Listener {
         String worldName = player.getWorld().equals(lobby.getWorld()) ? "Lobby" : player.getWorld().getName();
         List<String> lines = List.of(
                 ChatColor.DARK_GRAY + "----------------",
-                ChatColor.GRAY + "Rank: " + rankColor(getRank(player)) + getRank(player),
+                ChatColor.GRAY + "Rank: " + rankColor(getRank(player)) + rankDisplay(getRank(player)),
                 ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size() + "/20",
                 ChatColor.GRAY + "RAM: " + ChatColor.AQUA + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB",
                 ChatColor.GRAY + "World: " + ChatColor.YELLOW + worldName,
