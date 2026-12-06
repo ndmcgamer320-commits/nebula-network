@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="$PWD"
+STATE_BRANCH="server-backup"
+BASELINE_FILE="$RUNNER_TEMP/nebula-world-baseline.tsv"
+REPORT_FILE="$RUNNER_TEMP/nebula-state-report.txt"
+RESTORE_DIR="$RUNNER_TEMP/nebula-state-restore"
+ARCHIVE="$RUNNER_TEMP/nebula-state.tar.gz"
+
+world_dirs() {
+  find . -mindepth 2 -maxdepth 2 -type f -name level.dat -printf '%h\n' \
+    | sed 's#^\./##' | LC_ALL=C sort -u
+}
+
+count_mca() {
+  local dir="$1" sub="$2"
+  if [ -d "$dir/$sub" ]; then
+    find "$dir/$sub" -maxdepth 1 -type f -name '*.mca' | wc -l | tr -d ' '
+  else
+    printf '0'
+  fi
+}
+
+count_playerdata() {
+  local dir="$1"
+  if [ -d "$dir/playerdata" ]; then
+    find "$dir/playerdata" -maxdepth 1 -type f -name '*.dat' | wc -l | tr -d ' '
+  else
+    printf '0'
+  fi
+}
+
+remove_unshareable_files() {
+  # AuthMe stores password hashes and login records. Do not put them in the
+  # public snapshot or Actions cache. Players may need to register/login again.
+  rm -rf plugins/AuthMe plugins/authme
+  rm -f banned-ips.json
+  rm -rf logs crash-reports
+  rm -f server-console.log playit.log
+  find plugins -type f \( -name '*.log' -o -name '*.log.*' \) -delete 2>/dev/null || true
+}
+
+make_baseline() {
+  : > "$BASELINE_FILE"
+  local dir regions players bytes
+  while IFS= read -r dir; do
+    regions="$(count_mca "$dir" region)"
+    players="$(count_playerdata "$dir")"
+    bytes="$(du -sb "$dir" 2>/dev/null | cut -f1)"
+    printf '%s\t%s\t%s\t%s\n' "$dir" "$regions" "$players" "${bytes:-0}" >> "$BASELINE_FILE"
+  done < <(world_dirs)
+  echo "World baseline recorded at $BASELINE_FILE"
+  if [ -s "$BASELINE_FILE" ]; then
+    cat "$BASELINE_FILE"
+  else
+    echo "No existing world was present before startup; this is allowed for a first run."
+  fi
+}
+
+restore_snapshot() {
+  local rc
+  set +e
+  git ls-remote --exit-code --heads origin "refs/heads/$STATE_BRANCH" >/dev/null 2>&1
+  rc=$?
+  set -e
+  if [ "$rc" -eq 2 ]; then
+    echo "No repository snapshot branch exists yet; keeping the Actions cache/first-run files."
+    return 0
+  elif [ "$rc" -ne 0 ]; then
+    echo "::error::Could not check the server-backup branch (git exit $rc). Refusing to start with an uncertain restore."
+    exit "$rc"
+  fi
+
+  echo "Fetching the latest verified public snapshot from $STATE_BRANCH..."
+  git fetch --no-tags --depth=1 origin "refs/heads/$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH"
+
+  rm -rf "$RESTORE_DIR"
+  mkdir -p "$RESTORE_DIR"
+  git archive "refs/remotes/origin/$STATE_BRANCH" | tar -xf - -C "$RESTORE_DIR"
+
+  local snapshot_dir="$RESTORE_DIR/server-snapshot"
+  local manifest="$snapshot_dir/manifest.txt"
+  if [ ! -s "$manifest" ] || [ ! -s "$snapshot_dir/world-paths.txt" ]; then
+    echo "::error::The repository snapshot is incomplete; refusing to overwrite the restored cache."
+    exit 1
+  fi
+
+  local part_files=()
+  mapfile -t part_files < <(find "$snapshot_dir" -maxdepth 1 -type f -name 'state.tar.gz.part-*' -print | LC_ALL=C sort)
+  if [ "${#part_files[@]}" -eq 0 ]; then
+    echo "::error::No snapshot archive parts were found."
+    exit 1
+  fi
+  cat "$snapshot_dir"/state.tar.gz.part-* > "$ARCHIVE"
+
+  local expected actual
+  expected="$(awk -F= '$1=="archive_sha256" {print $2; exit}' "$manifest")"
+  actual="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+  if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+    echo "::error::Snapshot checksum validation failed. The previous cache has not been trusted."
+    exit 1
+  fi
+  tar -tzf "$ARCHIVE" > "$RESTORE_DIR/archive-paths.txt"
+
+  # Reject unsafe archive paths before extracting a public backup.
+  if grep -Eq '(^/|(^|/)\.\.(/|$))' "$RESTORE_DIR/archive-paths.txt"; then
+    echo "::error::Snapshot contains an unsafe archive path."
+    exit 1
+  fi
+
+  # The branch is authoritative. Clear cached dynamic data first so files
+  # removed in a newer snapshot cannot silently reappear from an older cache.
+  local dir
+  while IFS= read -r dir; do
+    [ -n "$dir" ] && rm -rf -- "$dir"
+  done < <(world_dirs)
+  for dir in world world_nether world_the_end lobby survival_1 survival_2 \
+             bedwars_1 bedwars_2 pillars_1 pillars_2 duel_arena mob_hunt \
+             mob_hunt_practice; do
+    rm -rf -- "$dir"
+  done
+  rm -rf plugins
+  rm -f paper.jar ops.json usercache.json whitelist.json banned-players.json banned-ips.json
+
+  tar -xzf "$ARCHIVE" -C "$ROOT"
+
+  # Re-check the restored world list against the snapshot manifest.
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if [ ! -s "$dir/level.dat" ]; then
+      echo "::error::Restored world is missing its level.dat: $dir"
+      exit 1
+    fi
+  done < "$snapshot_dir/world-paths.txt"
+
+  remove_unshareable_files
+  echo "Latest repository snapshot restored and checksum-verified."
+}
+
+backup_snapshot() {
+  if [ ! -f "$BASELINE_FILE" ]; then
+    echo "::error::World baseline is missing; refusing to publish an unchecked snapshot."
+    exit 1
+  fi
+
+  # Clean sensitive files before the Actions cache post-job save as well.
+  remove_unshareable_files
+
+  local dir before_regions before_players before_bytes now_regions now_players now_bytes
+  while IFS="$(printf '\t')" read -r dir before_regions before_players before_bytes; do
+    [ -n "$dir" ] || continue
+    if [ ! -s "$dir/level.dat" ]; then
+      echo "::error::A world present before startup is missing after shutdown: $dir"
+      echo "::error::The previous good repository snapshot will be kept."
+      exit 1
+    fi
+    now_regions="$(count_mca "$dir" region)"
+    now_players="$(count_playerdata "$dir")"
+    now_bytes="$(du -sb "$dir" 2>/dev/null | cut -f1)"
+    if [ "$now_regions" -lt "$before_regions" ]; then
+      echo "::error::Region files decreased in $dir ($before_regions -> $now_regions). Snapshot rejected to avoid replacing a good backup with a reset world."
+      exit 1
+    fi
+    if [ "$now_players" -lt "$before_players" ]; then
+      echo "::error::Player data files decreased in $dir ($before_players -> $now_players). Snapshot rejected."
+      exit 1
+    fi
+    echo "Verified $dir: regions=$now_regions playerdata=$now_players bytes=${now_bytes:-0}"
+  done < "$BASELINE_FILE"
+
+  local world_dirs_now=()
+  mapfile -t world_dirs_now < <(world_dirs)
+  if [ "${#world_dirs_now[@]}" -eq 0 ]; then
+    echo "::error::No world containing level.dat was found after shutdown. Snapshot rejected."
+    exit 1
+  fi
+  if [ ! -d plugins ]; then
+    echo "::error::plugins/ is missing after shutdown. Snapshot rejected."
+    exit 1
+  fi
+
+  rm -f "$ARCHIVE"
+  local archive_paths=("${world_dirs_now[@]}" plugins)
+  for dir in paper.jar ops.json usercache.json whitelist.json banned-players.json; do
+    [ -e "$dir" ] && archive_paths+=("$dir")
+  done
+
+  tar -czf "$ARCHIVE" \
+    --exclude='plugins/AuthMe' --exclude='plugins/AuthMe/**' \
+    --exclude='plugins/authme' --exclude='plugins/authme/**' \
+    --exclude='banned-ips.json' --exclude='*/banned-ips.json' \
+    --exclude='logs' --exclude='logs/**' --exclude='*/logs' --exclude='*/logs/**' \
+    --exclude='crash-reports' --exclude='crash-reports/**' \
+    --exclude='*.log' --exclude='*.pid' --exclude='server.stdin' \
+    -- "${archive_paths[@]}"
+
+  tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/nebula-archive-paths.txt"
+  if grep -Eiq '(^|/)(AuthMe|authme|banned-ips\.json|logs|crash-reports)(/|$)|(^|/)(server-console\.log|playit\.log)$' "$RUNNER_TEMP/nebula-archive-paths.txt"; then
+    echo "::error::A private authentication, IP-ban, or log path entered the snapshot. Snapshot rejected."
+    exit 1
+  fi
+
+  local archive_bytes
+  archive_bytes="$(stat -c '%s' "$ARCHIVE")"
+  # Keep the compressed archive below the practical single-push limit.
+  # Individual Git blobs are split to 90 MiB, below GitHub's 100 MiB file limit.
+  if [ "$archive_bytes" -gt 1500000000 ]; then
+    echo "::error::Snapshot is $archive_bytes bytes. Public branch backup limit is 1,500,000,000 compressed bytes; the previous snapshot is preserved and the Actions cache will still attempt its save."
+    exit 1
+  fi
+
+  local part_dir="$RUNNER_TEMP/nebula-state-parts"
+  local backup_repo="$RUNNER_TEMP/nebula-backup-git"
+  rm -rf "$part_dir" "$backup_repo"
+  mkdir -p "$part_dir"
+  split -b 90m -d -a 4 "$ARCHIVE" "$part_dir/state.tar.gz.part-"
+
+  local archive_sha
+  archive_sha="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+  mkdir -p "$backup_repo/server-snapshot"
+  cp "$part_dir"/state.tar.gz.part-* "$backup_repo/server-snapshot/"
+  printf '%s\n' "${world_dirs_now[@]}" > "$backup_repo/server-snapshot/world-paths.txt"
+  {
+    printf 'created_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+    printf 'archive_bytes=%s\n' "$archive_bytes"
+    printf 'archive_sha256=%s\n' "$archive_sha"
+    printf 'world_count=%s\n' "${#world_dirs_now[@]}"
+    printf 'authme_data=excluded\n'
+    printf 'ip_ban_list=excluded\n'
+    printf 'logs_and_tunnel_output=excluded\n'
+  } > "$backup_repo/server-snapshot/manifest.txt"
+
+  {
+    echo "Nebula Network snapshot: SUCCESS"
+    echo "Created UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "Compressed archive bytes: $archive_bytes"
+    echo "SHA-256: $archive_sha"
+    echo "World folders:"
+    for dir in "${world_dirs_now[@]}"; do
+      printf ' - %s: %s files, %s bytes, %s region files, %s playerdata files\n' \
+        "$dir" \
+        "$(find "$dir" -type f | wc -l | tr -d ' ')" \
+        "$(du -sb "$dir" | cut -f1)" \
+        "$(count_mca "$dir" region)" \
+        "$(count_playerdata "$dir")"
+    done
+    echo "Plugin data: $(find plugins -type f | wc -l | tr -d ' ') files"
+    echo "UUID/inventory/location/stat data is included."
+    echo "AuthMe password/login database, IP-ban list, logs and tunnel output are excluded."
+  } > "$REPORT_FILE"
+
+  git -C "$backup_repo" init -b "$STATE_BRANCH"
+  git -C "$backup_repo" config user.name "github-actions[bot]"
+  git -C "$backup_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+  git -C "$backup_repo" add server-snapshot
+  git -C "$backup_repo" commit -m "Save Nebula server snapshot run $GITHUB_RUN_ID"
+  git -C "$backup_repo" remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+  local auth_header
+  auth_header="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+  git -C "$backup_repo" \
+    -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" \
+    push --force origin "HEAD:refs/heads/$STATE_BRANCH"
+
+  echo "Verified snapshot pushed to public branch $STATE_BRANCH."
+  cat "$REPORT_FILE"
+}
+
+case "${1:-}" in
+  restore) restore_snapshot ;;
+  baseline) make_baseline ;;
+  backup) backup_snapshot ;;
+  *)
+    echo "Usage: bash scripts/server-state.sh {restore|baseline|backup}"
+    exit 2
+    ;;
+esac
