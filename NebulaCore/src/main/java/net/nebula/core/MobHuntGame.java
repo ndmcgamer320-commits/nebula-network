@@ -105,12 +105,15 @@ public final class MobHuntGame implements Listener {
     private static final List<String> MOB_TYPES = List.of(
             "PIG", "COW", "SHEEP", "CHICKEN", "WOLF", "CAT", "FOX", "RABBIT", "VILLAGER",
             "IRON_GOLEM", "SNOW_GOLEM", "HORSE", "DONKEY", "MULE", "LLAMA", "POLAR_BEAR",
-            "OCELOT", "MOOSHROOM", "PARROT", "BAT", "SPIDER", "CAVE_SPIDER", "ENDERMAN",
+            "OCELOT", "MOOSHROOM", "PARROT", "SPIDER", "CAVE_SPIDER", "ENDERMAN",
             "CREEPER", "ZOMBIE", "HUSK", "DROWNED", "SKELETON", "STRAY", "SLIME",
             "MAGMA_CUBE", "GHAST", "WARDEN", "GOAT", "PANDA", "BEE", "FROG", "TURTLE",
             "AXOLOTL", "CAMEL", "SNIFFER", "ALLAY", "ARMADILLO", "BLAZE", "PHANTOM",
             "SILVERFISH", "ENDERMITE", "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN",
-            "HOGLIN", "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "BOGGED"
+            "HOGLIN", "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "BOGGED",
+            "WANDERING_TRADER", "WITCH", "RAVAGER", "VEX", "ZOMBIFIED_PIGLIN",
+            "PIGLIN_BRUTE", "TROPICAL_FISH", "COD", "SALMON", "PUFFERFISH",
+            "SQUID", "GLOW_SQUID"
     );
     private static final List<Material> HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
@@ -119,7 +122,8 @@ public final class MobHuntGame implements Listener {
             Material.LADDER, Material.TORCH, Material.WATER_BUCKET, Material.HAY_BLOCK,
             Material.SLIME_BALL, Material.SCAFFOLDING, Material.LANTERN, Material.CLOCK,
             Material.GLOWSTONE, Material.OAK_TRAPDOOR, Material.HONEYCOMB,
-            Material.FLOWER_POT, Material.COMPASS, Material.PAPER
+            Material.FLOWER_POT, Material.PAPER, Material.MILK_BUCKET,
+            Material.COBWEB, Material.OAK_DOOR, Material.BELL, Material.POWDER_SNOW_BUCKET
     );
 
     private final JavaPlugin plugin;
@@ -199,6 +203,43 @@ public final class MobHuntGame implements Listener {
         inv.setItem(15, named(Material.BARRIER, ChatColor.RED + "Leave Queue",
                 "Click to leave the waiting queue"));
         player.openInventory(inv);
+    }
+
+    public void handleDisableCommand(Player player, String[] args) {
+        if (!player.isOp() && !player.hasPermission("nebulacore.admin")) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Only admins can manage the Mob Hunt mob list.");
+            return;
+        }
+        if (args.length == 0 || args[0].equalsIgnoreCase("list")) {
+            List<String> disabled = plugin.getConfig().getStringList("mobhunt.disabled-mobs");
+            player.sendMessage(PREFIX + ChatColor.AQUA + "Disabled Mob Hunt mobs: "
+                    + (disabled.isEmpty() ? "none" : String.join(", ", disabled)));
+            player.sendMessage(PREFIX + ChatColor.GRAY + "Use /mobdisable <mob> to toggle a mob on/off.");
+            return;
+        }
+        String mob = String.join("_", args).toUpperCase(java.util.Locale.ROOT).replace('-', '_');
+        if (!MOB_TYPES.contains(mob)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Unknown mob. Use /mobdisable list to see the available list in the mob picker.");
+            return;
+        }
+        List<String> disabled = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.disabled-mobs"));
+        if (disabled.removeIf(value -> value.equalsIgnoreCase(mob))) {
+            plugin.getConfig().set("mobhunt.disabled-mobs", disabled);
+            plugin.saveConfig();
+            player.sendMessage(PREFIX + ChatColor.GREEN + pretty(mob) + " is enabled in Mob Hunt.");
+        } else {
+            disabled.add(mob);
+            plugin.getConfig().set("mobhunt.disabled-mobs", disabled);
+            plugin.saveConfig();
+            player.sendMessage(PREFIX + ChatColor.YELLOW + pretty(mob) + " is disabled in Mob Hunt.");
+        }
+    }
+
+    private List<String> availableMobTypes() {
+        List<String> disabled = plugin.getConfig().getStringList("mobhunt.disabled-mobs");
+        List<String> available = MOB_TYPES.stream().filter(mob -> disabled.stream()
+                .noneMatch(value -> value.equalsIgnoreCase(mob))).toList();
+        return available.isEmpty() ? MOB_TYPES : available;
     }
 
     public void handleCommand(Player player, String[] args) {
@@ -409,7 +450,7 @@ public final class MobHuntGame implements Listener {
                 player.teleport(randomVillageSpawn());
                 giveHiderKit(player);
                 if (active.round == 1) {
-                    assignMob(active, player, MOB_TYPES.get(random.nextInt(MOB_TYPES.size())));
+                    assignMob(active, player, availableMobTypes().get(random.nextInt(availableMobTypes().size())));
                 } else {
                     active.mobPickPending.add(id);
                     openMobPicker(player, "");
@@ -445,7 +486,7 @@ public final class MobHuntGame implements Listener {
             if (match != active || active.roundEnded || active.ending) return;
             for (UUID pending : new ArrayList<>(active.mobPickPending)) {
                 Player hider = Bukkit.getPlayer(pending);
-                if (hider != null) assignMob(active, hider, MOB_TYPES.get(random.nextInt(MOB_TYPES.size())));
+                if (hider != null) assignMob(active, hider, availableMobTypes().get(random.nextInt(availableMobTypes().size())));
             }
         }, MOB_PICK_SECONDS * 20L);
         active.roundTask = new BukkitRunnable() {
@@ -545,8 +586,23 @@ public final class MobHuntGame implements Listener {
             return named(material, ChatColor.AQUA + "Invincibility Shield",
                     "Right-click for 5 seconds of strong resistance", "One use");
         }
-        if (material == Material.GOLDEN_APPLE) return named(material, ChatColor.GOLD + "Golden Apple", "Restores health and grants absorption");
-        if (material == Material.ENCHANTED_GOLDEN_APPLE) return named(material, ChatColor.LIGHT_PURPLE + "Enchanted Golden Apple", "Powerful emergency recovery");
+        if (material == Material.GOLDEN_APPLE) {
+            ItemStack apples = new ItemStack(material, 5);
+            ItemMeta meta = apples.getItemMeta();
+            meta.setDisplayName(ChatColor.GOLD + "Golden Apples");
+            meta.setLore(List.of(ChatColor.GRAY + "5 apples • restores health and grants absorption"));
+            apples.setItemMeta(meta);
+            return apples;
+        }
+        if (material == Material.ENCHANTED_GOLDEN_APPLE) return named(material, ChatColor.LIGHT_PURPLE + "Enchanted Golden Apple", "One powerful emergency recovery");
+        if (material == Material.LADDER) {
+            ItemStack ladders = new ItemStack(material, 5);
+            ItemMeta meta = ladders.getItemMeta();
+            meta.setDisplayName(ChatColor.AQUA + "Ladders");
+            meta.setLore(List.of(ChatColor.GRAY + "5 ladders • climb to higher places"));
+            ladders.setItemMeta(meta);
+            return ladders;
+        }
         if (material == Material.TOTEM_OF_UNDYING) return named(material, ChatColor.GOLD + "Second Chance Totem", "Can save you from one fatal hit");
         return named(material, ChatColor.AQUA + pretty(material.name()),
                 "Choose this as one of your 2 tools");
@@ -669,7 +725,7 @@ public final class MobHuntGame implements Listener {
         filter = filter == null ? "" : filter.trim().replace(' ', '_');
         Inventory inv = Bukkit.createInventory(null, 54, MOB_PICK_TITLE);
         int slot = 0;
-        for (String mob : MOB_TYPES) {
+        for (String mob : availableMobTypes()) {
             if (!matchesMobFilter(mob, filter)) continue;
             Material icon;
             try { icon = Material.valueOf(mob + "_SPAWN_EGG"); } catch (IllegalArgumentException ex) { icon = Material.PAPER; }
@@ -731,7 +787,7 @@ public final class MobHuntGame implements Listener {
             return;
         }
         if (slot == 53) {
-            assignMob(active, player, MOB_TYPES.get(random.nextInt(MOB_TYPES.size())));
+            assignMob(active, player, availableMobTypes().get(random.nextInt(availableMobTypes().size())));
             player.closeInventory();
             return;
         }
@@ -739,7 +795,7 @@ public final class MobHuntGame implements Listener {
         ItemStack item = event.getCurrentItem();
         if (item == null || item.getType().isAir() || !item.hasItemMeta()) return;
         String title = ChatColor.stripColor(item.getItemMeta().getDisplayName());
-        String chosen = MOB_TYPES.stream().filter(m -> pretty(m).equalsIgnoreCase(title)).findFirst().orElse(null);
+        String chosen = availableMobTypes().stream().filter(m -> pretty(m).equalsIgnoreCase(title)).findFirst().orElse(null);
         if (chosen != null) { assignMob(active, player, chosen); player.closeInventory(); }
     }
     @EventHandler
@@ -753,7 +809,7 @@ public final class MobHuntGame implements Listener {
             Player player = Bukkit.getPlayer(id);
             if (player != null && active != null && (practiceSessions.containsKey(id) || active.mobPickPending.contains(id))) {
                 String normalized = query.toUpperCase(java.util.Locale.ROOT).replace(' ', '_');
-                boolean found = MOB_TYPES.stream().anyMatch(m -> m.contains(normalized));
+                boolean found = availableMobTypes().stream().anyMatch(m -> m.contains(normalized));
                 if (found) openMobPicker(player, query);
                 else {
                     player.sendMessage(PREFIX + ChatColor.RED + "No matching mob. Try a name such as wolf, bee, or warden.");
