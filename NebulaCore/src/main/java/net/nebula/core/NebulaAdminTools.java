@@ -411,6 +411,7 @@ public final class NebulaAdminTools implements Listener {
         inv.setItem(30, item(Material.DIAMOND, "Display ELO", "/display elo"));
         inv.setItem(32, item(Material.NAME_TAG, "Display Rank", "/display rank"));
         inv.setItem(34, item(Material.FEATHER, "Lobby Fly", "Owner/Admin only while in the lobby"));
+        inv.setItem(36, item(Material.NAME_TAG, "Ranks Manager", "Create ranks, edit prefixes and assign players."));
         inv.setItem(49, item(Material.BARRIER, "Close"));
         player.openInventory(inv);
     }
@@ -651,6 +652,7 @@ public final class NebulaAdminTools implements Listener {
                 case 30 -> createDisplay(player, "elo");
                 case 32 -> createDisplay(player, "rank");
                 case 34 -> player.sendMessage(PREFIX + "Lobby flight is available to Owner/Admin while inside the lobby.");
+                case 36 -> openRankManager(player);
                 default -> { }
             }
         } else if (title.equals(PLAYER_LIST)) {
