@@ -1257,6 +1257,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             if (sender instanceof Player player) return handleHomeCommand(player, commandName, args);
             sender.sendMessage("Players only."); return true;
         }
+        if (commandName.equals("mobdisable")) {
+            if (sender instanceof Player player && mobHunt != null) mobHunt.handleDisableCommand(player, args);
+            else sender.sendMessage("Mob Hunt is unavailable or this command requires a player.");
+            return true;
+        }
         if (commandName.equals("nbanti")) return handleNbAntiCommand(sender, args);
         if (commandName.equals("nbstatus")) return handleNbStatusCommand(sender);
         if (commandName.equals("nbinspect")) return handleNbInspectCommand(sender, args);
