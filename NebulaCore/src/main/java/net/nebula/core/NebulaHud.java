@@ -281,7 +281,7 @@ public final class NebulaHud implements Listener {
         List<String> lines = new ArrayList<>();
         lines.add(ChatColor.DARK_GRAY + "----------------");
         String rank = getRank(player);
-        lines.add(ChatColor.GRAY + "Rank: " + rankPrefix(rank) + rankDisplay(rank));
+        lines.add(ChatColor.GRAY + "Rank: " + rankColor(rank) + ChatColor.stripColor(rankDisplay(rank)));
         lines.add(ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size() + "/20");
         lines.add(ChatColor.GRAY + "RAM: " + ChatColor.AQUA + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
         lines.add(ChatColor.GRAY + "World: " + ChatColor.YELLOW + worldName);
@@ -320,16 +320,24 @@ public final class NebulaHud implements Listener {
     private List<EloEntry> topEloPlayers() {
         ConfigurationSection players = statsData.getConfigurationSection("players");
         if (players == null) return List.of();
-        List<EloEntry> entries = new ArrayList<>();
+        Map<UUID, EloEntry> entriesById = new HashMap<>();
+        for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
+            String name = offline.getName();
+            if (name == null || name.isBlank()) continue;
+            String path = "players." + offline.getUniqueId();
+            entriesById.put(offline.getUniqueId(), new EloEntry(offline.getUniqueId(), name,
+                    statsData.getInt(path + ".elo", 1000)));
+        }
         for (String raw : players.getKeys(false)) {
             try {
                 UUID id = UUID.fromString(raw);
                 String name = statsData.getString("players." + raw + ".name");
                 if (name == null || name.isBlank()) name = Bukkit.getOfflinePlayer(id).getName();
-                if (name != null && !name.isBlank()) entries.add(new EloEntry(id, name,
-                        statsData.getInt("players." + raw + ".elo", 1000)));
+                if (name != null && !name.isBlank()) entriesById.put(id,
+                        new EloEntry(id, name, statsData.getInt("players." + raw + ".elo", 1000)));
             } catch (IllegalArgumentException ignored) { }
         }
+        List<EloEntry> entries = new ArrayList<>(entriesById.values());
         entries.sort(Comparator.comparingInt(EloEntry::elo).reversed()
                 .thenComparing(EloEntry::name, String.CASE_INSENSITIVE_ORDER));
         return entries.stream().limit(10).toList();
@@ -384,7 +392,7 @@ public final class NebulaHud implements Listener {
             SkullMeta meta = (SkullMeta) head.getItemMeta();
             meta.setOwningPlayer(Bukkit.getOfflinePlayer(entry.id()));
             meta.setDisplayName(ChatColor.GOLD + "#" + (i + 1) + " " + rankPrefix(rank) + entry.name());
-            meta.setLore(List.of(ChatColor.GRAY + "Rank: " + rankColor(rank) + rankDisplay(rank),
+            meta.setLore(List.of(ChatColor.GRAY + "Rank: " + rankColor(rank) + ChatColor.stripColor(rankDisplay(rank)),
                     ChatColor.GRAY + "ELO: " + ChatColor.AQUA + entry.elo()));
             head.setItemMeta(meta);
             inventory.setItem(eloSlots[i], head);
@@ -399,7 +407,7 @@ public final class NebulaHud implements Listener {
             SkullMeta meta = (SkullMeta) head.getItemMeta();
             meta.setOwningPlayer(entry);
             meta.setDisplayName(ChatColor.GOLD + "#" + (i + 1) + " " + rankPrefix(rank) + entry.getName());
-            meta.setLore(List.of(ChatColor.GRAY + "Rank: " + rankColor(rank) + rankDisplay(rank),
+            meta.setLore(List.of(ChatColor.GRAY + "Rank: " + rankColor(rank) + ChatColor.stripColor(rankDisplay(rank)),
                     ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(playtimeTicks(entry))));
             head.setItemMeta(meta);
             inventory.setItem(timeSlots[i], head);
