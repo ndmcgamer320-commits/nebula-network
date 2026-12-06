@@ -17,7 +17,8 @@ git -C "$WORK" remote add origin "$REMOTE"
 
 mkdir -p "$WORK/world/region" "$WORK/world/playerdata" \
          "$WORK/world/stats" "$WORK/world/advancements" \
-         "$WORK/plugins/NebulaCore" "$WORK/plugins/AuthMe" "$WORK/logs"
+         "$WORK/plugins/NebulaCore" "$WORK/plugins/AuthMe" \
+         "$WORK/plugins/VitaminMCP" "$WORK/logs"
 printf 'world fixture\n' > "$WORK/world/level.dat"
 printf 'region fixture\n' > "$WORK/world/region/r.0.0.mca"
 printf 'inventory fixture\n' > "$WORK/world/playerdata/test-uuid.dat"
@@ -26,6 +27,7 @@ printf '{"advancements":[]}\n' > "$WORK/world/advancements/test-uuid.json"
 printf 'plugin settings fixture\n' > "$WORK/plugins/NebulaCore/settings.yml"
 printf 'password hash fixture\n' > "$WORK/plugins/AuthMe/authme.db"
 printf 'auth config fixture\n' > "$WORK/plugins/AuthMe/config.yml"
+printf 'fake-private-token\n' > "$WORK/plugins/VitaminMCP/config.yml"
 printf 'player ip fixture\n' > "$WORK/banned-ips.json"
 printf 'player uuid fixture\n' > "$WORK/banned-players.json"
 printf 'ops fixture\n' > "$WORK/ops.json"
@@ -43,7 +45,8 @@ printf 'private log fixture\n' > "$WORK/logs/latest.log"
 )
 
 # The first snapshot must not contain credentials, IP-ban data or logs.
-if [ -e "$WORK/plugins/AuthMe" ] || [ -e "$WORK/banned-ips.json" ] || [ -e "$WORK/logs" ]; then
+if [ -e "$WORK/plugins/AuthMe" ] || [ -e "$WORK/plugins/VitaminMCP" ] || \
+   [ -e "$WORK/banned-ips.json" ] || [ -e "$WORK/logs" ]; then
   echo "Sensitive test files were not removed before the cache/backup save."
   exit 1
 fi
@@ -71,6 +74,7 @@ test -s "$WORK/paper.jar"
 test -s "$WORK/ops.json"
 test -s "$WORK/banned-players.json"
 test ! -e "$WORK/plugins/AuthMe"
+test ! -e "$WORK/plugins/VitaminMCP"
 test ! -e "$WORK/banned-ips.json"
 test ! -e "$WORK/logs"
 
