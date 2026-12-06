@@ -294,12 +294,21 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         }.runTaskTimer(this, 1L, 5L);
     }
 
+    private void applyLobbyFlight(Player player) {
+        if (player == null || !player.isOnline() || lobby == null || lobby.getWorld() == null
+                || !player.getWorld().equals(lobby.getWorld())) return;
+        // Lobby flight is a network-wide lobby permission, independent of creative mode.
+        player.setAllowFlight(true);
+        player.setFlySpeed(0.10f);
+    }
+
     public void returnPlayerToLobby(Player player) {
         if (player == null || !player.isOnline()) return;
         player.teleport(lobby);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!player.isOnline() || !player.getWorld().equals(lobby.getWorld())) return;
             giveLobbyLoadout(player);
+            applyLobbyFlight(player);
             if (hud != null) {
                 hud.refreshPlayer(player);
                 hud.setNameTagsVisible(player, getPlayerSetting(player, "nametags", true));
@@ -333,6 +342,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         player.getInventory().setArmorContents(null);
         player.getInventory().setItemInOffHand(null);
         player.setGameMode(org.bukkit.GameMode.ADVENTURE);
+        applyLobbyFlight(player);
         player.getInventory().setItem(4, item(Material.COMPASS, "Game Selector",
                 List.of("Right-click to choose a game", "Use /menu anytime")));
         player.getInventory().setItem(8, item(Material.CLOCK, "Settings",
@@ -349,6 +359,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 if (player.isOnline() && authMe != null && authMe.isAuthenticated(player)
                         && player.getWorld().equals(lobby.getWorld())) {
                     giveLobbyLoadout(player);
+                    applyLobbyFlight(player);
                     if (hud != null) {
                         hud.refreshPlayer(player);
                         hud.setNameTagsVisible(player, getPlayerSetting(player, "nametags", true));
