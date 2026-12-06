@@ -1256,8 +1256,9 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (java.util.Set.of("scoreboard", "tab").contains(commandName) && hudEditor != null) {
             return hudEditor.handleCommand(sender, commandName, args);
         }
-        if (commandName.equals("pillars") && args.length > 0
-                && java.util.Set.of("join", "queue", "leave", "cancel", "status").contains(args[0].toLowerCase(java.util.Locale.ROOT))) {
+        if (commandName.equals("pillars") && (args.length == 0
+                || java.util.Set.of("join", "queue", "leave", "cancel", "status", "menu")
+                        .contains(args[0].toLowerCase(java.util.Locale.ROOT)))) {
             if (sender instanceof Player player && games != null) return games.handleLuckyPillarsCommand(player, args);
             sender.sendMessage("Players only.");
             return true;
