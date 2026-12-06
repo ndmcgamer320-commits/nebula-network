@@ -416,9 +416,10 @@ jobs:
 
           handle_signal() {
             local exit_code="$1"
+            local signal_server_exit=0
             shutdown_server
-            wait "$SERVER_PID" 2>/dev/null || true
-            if [ "$SHUTDOWN_CLEAN" -eq 1 ] && ! server_running; then
+            wait "$SERVER_PID" 2>/dev/null || signal_server_exit=$?
+            if [ "$signal_server_exit" -eq 0 ] && [ "$SHUTDOWN_CLEAN" -eq 1 ] && ! server_running; then
               echo "server_stopped=true" >> "$GITHUB_OUTPUT"
             else
               echo "server_stopped=false" >> "$GITHUB_OUTPUT"
@@ -451,7 +452,7 @@ jobs:
           SERVER_EXIT=$?
           set -e
 
-          if [ "$SHUTDOWN_CLEAN" -eq 1 ] && ! server_running; then
+          if [ "$SERVER_EXIT" -eq 0 ] && [ "$SHUTDOWN_CLEAN" -eq 1 ] && ! server_running; then
             echo "server_stopped=true" >> "$GITHUB_OUTPUT"
           else
             echo "server_stopped=false" >> "$GITHUB_OUTPUT"
