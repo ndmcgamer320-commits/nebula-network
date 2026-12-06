@@ -234,6 +234,16 @@ public final class NebulaHud implements Listener {
         return ChatColor.translateAlternateColorCodes('&', out.toString());
     }
 
+    private String mobHuntRolePrefix(Player player) {
+        String role = plugin.getConfig().getString("mobhunt.active-role." + player.getUniqueId(), "");
+        if (role == null) return "";
+        role = role.toLowerCase(Locale.ROOT);
+        if (!role.equals("hider") && !role.equals("hunter")) return "";
+        String name = plugin.getConfig().getString("mobhunt.role-tags." + role + ".name", role.toUpperCase(Locale.ROOT));
+        String color = plugin.getConfig().getString("mobhunt.role-tags." + role + ".color", role.equals("hunter") ? "&c" : "&b");
+        return formatRankText(color) + "[" + formatRankText(name) + "] ";
+    }
+
     private void updateTab(Player player) {
         String rank = getRank(player);
         Runtime runtime = Runtime.getRuntime();
@@ -247,7 +257,7 @@ public final class NebulaHud implements Listener {
         String header = headerColor + "" + ChatColor.BOLD + formatRankText(headerText);
         String footer = footerColor + formatRankText(footerText.replace("%online%", String.valueOf(Bukkit.getOnlinePlayers().size())).replace("%ram%", memory));
         player.setPlayerListHeaderFooter(header, footer);
-        player.setPlayerListName(rankPrefix(rank) + ChatColor.WHITE + player.getName());
+        player.setPlayerListName(mobHuntRolePrefix(player) + rankPrefix(rank) + ChatColor.WHITE + player.getName());
     }
 
     public void setSidebarVisible(Player player, boolean visible) {
@@ -361,11 +371,12 @@ public final class NebulaHud implements Listener {
         Map<String, Team> teams = new HashMap<>();
         for (Player online : Bukkit.getOnlinePlayers()) {
             String rank = getRank(online);
-            String key = "nebula_r" + Integer.toHexString(rank.hashCode());
+            String role = plugin.getConfig().getString("mobhunt.active-role." + online.getUniqueId(), "");
+            String key = "nebula_r" + Integer.toHexString((rank + "|" + role).hashCode());
             Team team = teams.get(key);
             if (team == null) {
                 team = board.registerNewTeam(key);
-                String prefix = rankPrefix(rank);
+                String prefix = mobHuntRolePrefix(online) + rankPrefix(rank);
                 if (prefix.length() > 64) prefix = prefix.substring(0, 64);
                 team.setPrefix(prefix);
                 team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.ALWAYS);
