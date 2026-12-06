@@ -1239,10 +1239,15 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         return true;
     }
 
+    public void refreshRankDisplay(Player player) {
+        if (hud != null && player != null && player.isOnline()) hud.refreshPlayer(player);
+        if (adminTools != null) refreshAdminPermissions(player);
+    }
+
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String commandName = command.getName().toLowerCase(java.util.Locale.ROOT);
         if (adminTools != null && java.util.Set.of("adminmenu", "player", "adminworlds", "arena", "pillars", "display",
-                "rankperms", "opslist").contains(commandName)) {
+                "rankperms", "opslist", "rankschange").contains(commandName)) {
             return adminTools.handleCommand(sender, command, args);
         }
         if (worldManager != null && commandName.equals("world")) return worldManager.handleCommand(sender, command, args);
