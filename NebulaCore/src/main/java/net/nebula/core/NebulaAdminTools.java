@@ -17,6 +17,7 @@ import org.bukkit.help.HelpTopic;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
@@ -34,6 +35,10 @@ public final class NebulaAdminTools implements Listener {
     private static final String RANK_PERMS_PREFIX = "RANKPERMS ";
     private static final String OPS_LIST_PREFIX = "OPS LIST ";
     private static final String OPS_ADD_PREFIX = "OPS ADD ";
+    private static final String RANK_CHANGE_MENU = "NEBULA RANK MANAGER";
+    private static final String RANK_CHANGE_PREFIX = "RANK EDIT ";
+    private static final String RANK_CHANGE_PLAYERS = "RANK PLAYERS ";
+    private static final String RANK_CHANGE_TARGET = "RANK TARGET ";
     private static final List<String> NETWORK_RANKS = List.of("OWNER", "ADMIN", "MVP", "VIP", "FRIENDS", "MEMBER");
     private static final int PAGE_SIZE = 45;
     private final JavaPlugin plugin;
@@ -44,6 +49,9 @@ public final class NebulaAdminTools implements Listener {
     private final NamespacedKey rankItemKey;
     private final NamespacedKey commandItemKey;
     private final NamespacedKey opsPlayerKey;
+    private final NamespacedKey rankChangeRankKey;
+    private final NamespacedKey rankChangePlayerKey;
+    private final Map<UUID, String> rankPrompts = new HashMap<>();
     private final Set<UUID> arenaEditors = new HashSet<>();
     private final Set<UUID> lobbyFlyGranted = new HashSet<>();
 
@@ -56,6 +64,9 @@ public final class NebulaAdminTools implements Listener {
         this.rankItemKey = new NamespacedKey(plugin, "rankperms_rank");
         this.commandItemKey = new NamespacedKey(plugin, "rankperms_command");
         this.opsPlayerKey = new NamespacedKey(plugin, "opslist_player_uuid");
+        this.rankChangeRankKey = new NamespacedKey(plugin, "rankchange_rank");
+        this.rankChangePlayerKey = new NamespacedKey(plugin, "rankchange_player");
+        ensureDefaultRankDefinitions();
     }
 
     public void enable() {
@@ -78,6 +89,12 @@ public final class NebulaAdminTools implements Listener {
     public boolean handleCommand(CommandSender sender, Command command, String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
         switch (name) {
+            case "rankschange" -> {
+                if (!requireAdmin(sender)) return true;
+                if (!(sender instanceof Player player)) { sender.sendMessage("Players only."); return true; }
+                openRankManager(player);
+                return true;
+            }
             case "rankperms" -> {
                 if (!requireOwner(sender)) return true;
                 if (!(sender instanceof Player player)) { sender.sendMessage("Players only."); return true; }
@@ -551,6 +568,9 @@ public final class NebulaAdminTools implements Listener {
     public void onMenuClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         String title = event.getView().getTitle();
+        boolean rankChangeMenu = title.equals(RANK_CHANGE_MENU) || title.startsWith(RANK_CHANGE_PREFIX)
+                || title.startsWith(RANK_CHANGE_PLAYERS) || title.startsWith(RANK_CHANGE_TARGET);
+        if (rankChangeMenu) { handleRankChangeClick(event, player, title); return; }
         boolean rankMenu = title.equals(RANK_SELECT_MENU) || title.startsWith(RANK_PERMS_PREFIX);
         boolean opsMenu = title.startsWith(OPS_LIST_PREFIX) || title.startsWith(OPS_ADD_PREFIX);
         if (!rankMenu && !opsMenu
@@ -655,7 +675,9 @@ public final class NebulaAdminTools implements Listener {
     @EventHandler
     public void onMenuDrag(InventoryDragEvent event) {
         String title = event.getView().getTitle();
-        if (title.equals(RANK_SELECT_MENU) || title.startsWith(RANK_PERMS_PREFIX)
+        if (title.equals(RANK_CHANGE_MENU) || title.startsWith(RANK_CHANGE_PREFIX)
+                || title.startsWith(RANK_CHANGE_PLAYERS) || title.startsWith(RANK_CHANGE_TARGET)
+                || title.equals(RANK_SELECT_MENU) || title.startsWith(RANK_PERMS_PREFIX)
                 || title.startsWith(OPS_LIST_PREFIX) || title.startsWith(OPS_ADD_PREFIX)) {
             event.setCancelled(true);
         }
@@ -687,4 +709,262 @@ public final class NebulaAdminTools implements Listener {
             player.setAllowFlight(false);
         }
     }
+
+    private void ensureDefaultRankDefinitions() {
+        String[][] defaults = {
+            {"OWNER", "&6&l[OWNER] ", "&6&lOWNER"},
+            {"ADMIN", "&c&l[ADMIN] ", "&c&lADMIN"},
+            {"MVP", "&d&l[MVP] ", "&dMVP"},
+            {"VIP", "&b&l[VIP] ", "&bVIP"},
+            {"FRIENDS", "&a[FRIENDS] ", "&aFRIENDS"},
+            {"MEMBER", "&7[MEMBER] ", "&7MEMBER"}
+        };
+        boolean changed = false;
+        for (String[] row : defaults) {
+            String path = "rank-settings." + row[0];
+            if (!plugin.getConfig().contains(path + ".prefix")) {
+                plugin.getConfig().set(path + ".prefix", formatRankText(row[1]));
+                changed = true;
+            }
+            if (!plugin.getConfig().contains(path + ".display")) {
+                plugin.getConfig().set(path + ".display", formatRankText(row[2]));
+                changed = true;
+            }
+        }
+        if (changed) plugin.saveConfig();
+    }
+
+    private String formatRankText(String input) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(?i)(?:&#|#)([0-9a-f]{6})").matcher(input);
+        StringBuffer out = new StringBuffer();
+        while (matcher.find()) {
+            String hex = matcher.group(1);
+            StringBuilder legacy = new StringBuilder("§x");
+            for (char c : hex.toCharArray()) legacy.append('§').append(c);
+            matcher.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(legacy.toString()));
+        }
+        matcher.appendTail(out);
+        return ChatColor.translateAlternateColorCodes('&', out.toString());
+    }
+
+    private List<String> configuredRanks() {
+        var section = plugin.getConfig().getConfigurationSection("rank-settings");
+        List<String> ranks = new ArrayList<>();
+        if (section != null) ranks.addAll(section.getKeys(false));
+        if (ranks.isEmpty()) ranks.addAll(NETWORK_RANKS);
+        ranks.sort(String.CASE_INSENSITIVE_ORDER);
+        return ranks;
+    }
+
+    private String rankPrefix(String rank) {
+        String custom = plugin.getConfig().getString("rank-settings." + rank + ".prefix");
+        if (custom != null) return custom;
+        return ChatColor.GRAY + "[" + rank + "] ";
+    }
+
+    private String rankDisplay(String rank) {
+        return plugin.getConfig().getString("rank-settings." + rank + ".display", rank);
+    }
+
+    private void openRankManager(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 54, RANK_CHANGE_MENU);
+        int slot = 0;
+        for (String rank : configuredRanks()) {
+            if (slot >= 45) break;
+            ItemStack stack = new ItemStack(Material.NAME_TAG);
+            ItemMeta meta = stack.getItemMeta();
+            meta.setDisplayName(rankPrefix(rank) + rankDisplay(rank));
+            meta.setLore(List.of(ChatColor.GRAY + "ID: " + rank, ChatColor.YELLOW + "Click to edit this rank"));
+            meta.getPersistentDataContainer().set(rankChangeRankKey, PersistentDataType.STRING, rank);
+            stack.setItemMeta(meta);
+            inv.setItem(slot++, stack);
+        }
+        inv.setItem(49, item(Material.EMERALD, "Create new rank", "Create a custom rank ID."));
+        inv.setItem(53, item(Material.BARRIER, "Close"));
+        player.openInventory(inv);
+    }
+
+    private void openRankEditor(Player player, String rank) {
+        Inventory inv = Bukkit.createInventory(null, 27, RANK_CHANGE_PREFIX + rank);
+        inv.setItem(4, item(Material.NAME_TAG, rankPrefix(rank) + rankDisplay(rank),
+                "Rank ID: " + rank, "Preview of the current prefix and display."));
+        inv.setItem(10, item(Material.PAPER, "Change prefix / colour",
+                "Type a prefix in chat.", "Supports & formatting, § codes and RGB: &#RRGGBB"));
+        inv.setItem(12, item(Material.WRITABLE_BOOK, "Change display name", "Type the display name in chat."));
+        inv.setItem(14, item(Material.PLAYER_HEAD, "Assign this rank to a player", "Choose an online player."));
+        inv.setItem(22, item(Material.TNT, "Delete rank", "Owner only. Built-in ranks are protected."));
+        inv.setItem(26, item(Material.ARROW, "Back"));
+        player.openInventory(inv);
+    }
+
+    private void openRankPlayers(Player player, String rank) {
+        Inventory inv = Bukkit.createInventory(null, 54, RANK_CHANGE_PLAYERS + rank);
+        int slot = 0;
+        for (Player target : Bukkit.getOnlinePlayers()) {
+            if (slot >= 45) break;
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            SkullMeta meta = (SkullMeta) head.getItemMeta();
+            meta.setOwningPlayer(target);
+            meta.setDisplayName(ChatColor.AQUA + target.getName());
+            meta.setLore(List.of(ChatColor.GRAY + "Current rank: "
+                    + plugin.getConfig().getString("ranks." + target.getUniqueId(), "MEMBER"),
+                    ChatColor.YELLOW + "Click to choose a rank."));
+            meta.getPersistentDataContainer().set(rankChangePlayerKey, PersistentDataType.STRING,
+                    target.getUniqueId().toString());
+            head.setItemMeta(meta);
+            inv.setItem(slot++, head);
+        }
+        inv.setItem(49, item(Material.ARROW, "Back"));
+        inv.setItem(53, item(Material.BARRIER, "Close"));
+        player.openInventory(inv);
+    }
+
+    private void openRankTarget(Player viewer, UUID targetId) {
+        Player target = Bukkit.getPlayer(targetId);
+        if (target == null) { viewer.sendMessage(PREFIX + ChatColor.RED + "That player is no longer online."); return; }
+        Inventory inv = Bukkit.createInventory(null, 54, RANK_CHANGE_TARGET + targetId);
+        inv.setItem(4, playerHead(target));
+        int slot = 9;
+        for (String rank : configuredRanks()) {
+            if (slot >= 45) break;
+            ItemStack stack = new ItemStack(Material.NAME_TAG);
+            ItemMeta meta = stack.getItemMeta();
+            meta.setDisplayName(rankPrefix(rank) + rankDisplay(rank));
+            meta.setLore(List.of(ChatColor.GRAY + "Assign " + target.getName() + " this rank."));
+            meta.getPersistentDataContainer().set(rankChangeRankKey, PersistentDataType.STRING, rank);
+            stack.setItemMeta(meta);
+            inv.setItem(slot++, stack);
+        }
+        inv.setItem(49, item(Material.BARRIER, "Remove custom rank", "Set player back to MEMBER."));
+        inv.setItem(53, item(Material.ARROW, "Back"));
+        viewer.openInventory(inv);
+    }
+
+    private void handleRankChangeClick(InventoryClickEvent event, Player player, String title) {
+        event.setCancelled(true);
+        if (!requireAdmin(player)) { player.closeInventory(); return; }
+        int slot = event.getRawSlot();
+        if (slot < 0 || slot >= event.getView().getTopInventory().getSize()) return;
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType().isAir()) return;
+        if (title.equals(RANK_CHANGE_MENU)) {
+            if (slot == 49) { beginRankPrompt(player, "CREATE", ""); return; }
+            if (slot == 53) { player.closeInventory(); return; }
+            ItemMeta meta = clicked.getItemMeta();
+            String rank = meta == null ? null : meta.getPersistentDataContainer()
+                    .get(rankChangeRankKey, PersistentDataType.STRING);
+            if (rank != null) openRankEditor(player, rank);
+        } else if (title.startsWith(RANK_CHANGE_PREFIX)) {
+            String rank = title.substring(RANK_CHANGE_PREFIX.length());
+            if (slot == 10) beginRankPrompt(player, "PREFIX", rank);
+            else if (slot == 12) beginRankPrompt(player, "DISPLAY", rank);
+            else if (slot == 14) openRankPlayers(player, rank);
+            else if (slot == 22) {
+                if (!isOwner(player)) { player.sendMessage(PREFIX + ChatColor.RED + "Only the Owner can delete ranks."); return; }
+                if (Set.of("OWNER", "ADMIN", "MEMBER").contains(rank.toUpperCase(Locale.ROOT))) {
+                    player.sendMessage(PREFIX + ChatColor.RED + "Built-in core ranks cannot be deleted."); return;
+                }
+                plugin.getConfig().set("rank-settings." + rank, null);
+                var assignments = plugin.getConfig().getConfigurationSection("ranks");
+                if (assignments != null) for (String id : assignments.getKeys(false)) {
+                    if (rank.equalsIgnoreCase(plugin.getConfig().getString("ranks." + id))) {
+                        plugin.getConfig().set("ranks." + id, "MEMBER");
+                    }
+                }
+                plugin.saveConfig();
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Deleted rank " + rank + "; assigned players were moved to MEMBER.");
+                openRankManager(player);
+            } else if (slot == 26) openRankManager(player);
+        } else if (title.startsWith(RANK_CHANGE_PLAYERS)) {
+            String rank = title.substring(RANK_CHANGE_PLAYERS.length());
+            if (slot == 49) { openRankEditor(player, rank); return; }
+            if (slot == 53) { player.closeInventory(); return; }
+            ItemMeta meta = clicked.getItemMeta();
+            String raw = meta == null ? null : meta.getPersistentDataContainer()
+                    .get(rankChangePlayerKey, PersistentDataType.STRING);
+            if (raw != null) try { openRankTarget(player, UUID.fromString(raw)); }
+            catch (IllegalArgumentException ignored) { player.sendMessage(PREFIX + ChatColor.RED + "Invalid player entry."); }
+        } else if (title.startsWith(RANK_CHANGE_TARGET)) {
+            UUID targetId;
+            try { targetId = UUID.fromString(title.substring(RANK_CHANGE_TARGET.length())); }
+            catch (IllegalArgumentException ex) { player.closeInventory(); return; }
+            Player target = Bukkit.getPlayer(targetId);
+            if (target == null) { player.closeInventory(); player.sendMessage(PREFIX + ChatColor.RED + "Player went offline."); return; }
+            if (slot == 53) { openRankPlayers(player, plugin.getConfig().getString("ranks." + targetId, "MEMBER")); return; }
+            if (slot == 49) {
+                plugin.getConfig().set("ranks." + targetId, "MEMBER");
+                plugin.saveConfig();
+                ((NebulaCore) plugin).refreshRankDisplay(target);
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Removed custom rank from " + target.getName() + ".");
+                openRankManager(player);
+                return;
+            }
+            ItemMeta meta = clicked.getItemMeta();
+            String rank = meta == null ? null : meta.getPersistentDataContainer()
+                    .get(rankChangeRankKey, PersistentDataType.STRING);
+            if (rank != null && configuredRanks().contains(rank)) {
+                plugin.getConfig().set("ranks." + targetId, rank);
+                plugin.saveConfig();
+                ((NebulaCore) plugin).refreshRankDisplay(target);
+                target.sendMessage(PREFIX + ChatColor.GREEN + "Your network rank is now " + rankDisplay(rank) + ChatColor.GRAY + ".");
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Set " + target.getName() + "'s rank to " + rank + ".");
+                openRankManager(player);
+            }
+        }
+    }
+
+    private void beginRankPrompt(Player player, String type, String rank) {
+        rankPrompts.put(player.getUniqueId(), type + "|" + rank);
+        player.closeInventory();
+        player.sendMessage(PREFIX + ChatColor.YELLOW + switch (type) {
+            case "CREATE" -> "Type a new rank ID (letters, numbers, underscore; 2-16 chars).";
+            case "PREFIX" -> "Type the prefix. Example: &#FF00FF&l[VIP] &r";
+            case "DISPLAY" -> "Type the display name for this rank.";
+            default -> "Type the new rank ID.";
+        } + ChatColor.GRAY + " Type cancel to stop.");
+    }
+
+    @EventHandler
+    public void onRankPromptChat(AsyncPlayerChatEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        String prompt = rankPrompts.remove(id);
+        if (prompt == null) return;
+        event.setCancelled(true);
+        String message = event.getMessage().trim();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = Bukkit.getPlayer(id);
+            if (player == null || !player.isOnline()) return;
+            if (message.equalsIgnoreCase("cancel")) { player.sendMessage(PREFIX + "Cancelled."); openRankManager(player); return; }
+            String[] parts = prompt.split("\\|", 2);
+            String type = parts[0], rank = parts.length > 1 ? parts[1] : "";
+            if (type.equals("CREATE")) {
+                String key = message.toUpperCase(Locale.ROOT);
+                if (!key.matches("[A-Z0-9_]{2,16}") || plugin.getConfig().contains("rank-settings." + key)) {
+                    player.sendMessage(PREFIX + ChatColor.RED + "Invalid or existing rank ID."); openRankManager(player); return;
+                }
+                plugin.getConfig().set("rank-settings." + key + ".display", key);
+                plugin.getConfig().set("rank-settings." + key + ".prefix", ChatColor.GRAY + "[" + key + "] ");
+                plugin.saveConfig();
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Created rank " + key + ".");
+                openRankEditor(player, key);
+            } else if (type.equals("PREFIX") || type.equals("DISPLAY")) {
+                if (message.length() > 64 || message.isBlank()) { player.sendMessage(PREFIX + ChatColor.RED + "Text must be 1-64 characters."); openRankEditor(player, rank); return; }
+                plugin.getConfig().set("rank-settings." + rank + (type.equals("PREFIX") ? ".prefix" : ".display"), formatRankText(message));
+                plugin.saveConfig();
+                for (Player online : Bukkit.getOnlinePlayers()) ((NebulaCore) plugin).refreshRankDisplay(online);
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Updated " + rank + " " + type.toLowerCase(Locale.ROOT) + ".");
+                openRankEditor(player, rank);
+            }
+        });
+    }
+
+    private ItemStack playerHead(Player target) {
+        ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+        SkullMeta meta = (SkullMeta) head.getItemMeta();
+        meta.setOwningPlayer(target);
+        meta.setDisplayName(ChatColor.AQUA + target.getName());
+        head.setItemMeta(meta);
+        return head;
+    }
+
 }
