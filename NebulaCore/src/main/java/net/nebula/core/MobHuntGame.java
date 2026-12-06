@@ -228,6 +228,12 @@ public final class MobHuntGame implements Listener {
             plugin.saveConfig();
             player.sendMessage(PREFIX + ChatColor.GREEN + pretty(mob) + " is enabled in Mob Hunt.");
         } else {
+            long enabledCount = MOB_TYPES.stream().filter(candidate -> disabled.stream()
+                    .noneMatch(value -> value.equalsIgnoreCase(candidate))).count();
+            if (enabledCount <= 1) {
+                player.sendMessage(PREFIX + ChatColor.RED + "At least one Mob Hunt mob must remain enabled.");
+                return;
+            }
             disabled.add(mob);
             plugin.getConfig().set("mobhunt.disabled-mobs", disabled);
             plugin.saveConfig();
