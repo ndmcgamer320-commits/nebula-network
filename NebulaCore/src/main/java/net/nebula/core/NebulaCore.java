@@ -514,7 +514,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         inv.setItem(10, item(Material.GRASS_BLOCK, "Survival Map 1", List.of("Click to enter Survival I")));
         inv.setItem(11, item(Material.MOSS_BLOCK, "Survival Map 2", List.of("Click to enter Survival II")));
         inv.setItem(13, item(Material.RED_BED, "BedWars", List.of("Queue for 1v1, 2v2 or 3v3", "Speak to the BedWars NPC")));
-        inv.setItem(14, item(Material.IRON_SWORD, "CPvP Duels", List.of("Player queue or practice bot", "Custom layered grass arena")));
+        inv.setItem(14, item(Material.IRON_SWORD, "Duels", List.of("Player queue or practice bot", "Custom layered grass arena")));
         inv.setItem(15, item(Material.BEDROCK, "Lucky Pillars", List.of("Eight bedrock pillars over the void", "Map preview; match queue is not implemented yet")));
         inv.setItem(16, item(Material.ZOMBIE_HEAD, "Mob Hunt", List.of("Hide as a random mob in a village", "3 rounds • Random hunter each round")));
         inv.setItem(22, item(Material.NETHER_STAR, "Lobby", List.of("Return to the protected lobby")));
