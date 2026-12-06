@@ -35,6 +35,9 @@ remove_unshareable_files() {
   # AuthMe stores password hashes and login records. Do not put them in the
   # public snapshot or Actions cache. Players may need to register/login again.
   rm -rf plugins/AuthMe plugins/authme
+  # VitaminMCP writes a private authentication token into config.yml.
+  # Exclude its generated config directory from both the public backup and cache.
+  rm -rf plugins/VitaminMCP plugins/vitaminmcp
   rm -f banned-ips.json
   rm -rf logs crash-reports
   rm -f server-console.log playit.log
@@ -194,6 +197,8 @@ backup_snapshot() {
   tar -czf "$ARCHIVE" \
     --exclude='plugins/AuthMe' --exclude='plugins/AuthMe/**' \
     --exclude='plugins/authme' --exclude='plugins/authme/**' \
+    --exclude='plugins/VitaminMCP' --exclude='plugins/VitaminMCP/**' \
+    --exclude='plugins/vitaminmcp' --exclude='plugins/vitaminmcp/**' \
     --exclude='banned-ips.json' --exclude='*/banned-ips.json' \
     --exclude='logs' --exclude='logs/**' --exclude='*/logs' --exclude='*/logs/**' \
     --exclude='crash-reports' --exclude='crash-reports/**' \
@@ -201,7 +206,97 @@ backup_snapshot() {
     -- "${archive_paths[@]}"
 
   tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/nebula-archive-paths.txt"
-  if grep -Eiq '(^|/)(AuthMe|authme|banned-ips\.json|logs|crash-reports)(/|$)|(^|/)(server-console\.log|playit\.log)$' "$RUNNER_TEMP/nebula-archive-paths.txt"; then
+  if grep -Eiq '(^|/)(AuthMe|authme|VitaminMCP|vitaminmcp|banned-ips\.json|logs|crash-reports)(/|$)|(^|/)(server-console\.log|playit\.log) "$RUNNER_TEMP/nebula-archive-paths.txt"; then
+    echo "::error::A private authentication, IP-ban, or log path entered the snapshot. Snapshot rejected."
+    exit 1
+  fi
+
+  local archive_bytes
+  archive_bytes="$(stat -c '%s' "$ARCHIVE")"
+  # Keep the compressed archive below the practical single-push limit.
+  # Individual Git blobs are split to 90 MiB, below GitHub's 100 MiB file limit.
+  if [ "$archive_bytes" -gt 1500000000 ]; then
+    echo "::error::Snapshot is $archive_bytes bytes. Public branch backup limit is 1,500,000,000 compressed bytes; the previous snapshot is preserved and the Actions cache will still attempt its save."
+    exit 1
+  fi
+
+  local part_dir="$RUNNER_TEMP/nebula-state-parts"
+  local backup_repo="$RUNNER_TEMP/nebula-backup-git"
+  rm -rf "$part_dir" "$backup_repo"
+  mkdir -p "$part_dir"
+  split -b 90m -d -a 4 "$ARCHIVE" "$part_dir/state.tar.gz.part-"
+
+  local archive_sha
+  archive_sha="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+  mkdir -p "$backup_repo/server-snapshot"
+  cp "$part_dir"/state.tar.gz.part-* "$backup_repo/server-snapshot/"
+  printf '%s\n' "${world_dirs_now[@]}" > "$backup_repo/server-snapshot/world-paths.txt"
+  {
+    printf 'created_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+    printf 'archive_bytes=%s\n' "$archive_bytes"
+    printf 'archive_sha256=%s\n' "$archive_sha"
+    printf 'world_count=%s\n' "${#world_dirs_now[@]}"
+    printf 'authme_data=excluded\n'
+    printf 'ip_ban_list=excluded\n'
+    printf 'logs_and_tunnel_output=excluded\n'
+  } > "$backup_repo/server-snapshot/manifest.txt"
+
+  {
+    echo "Nebula Network snapshot: SUCCESS"
+    echo "Created UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "Compressed archive bytes: $archive_bytes"
+    echo "SHA-256: $archive_sha"
+    echo "World folders:"
+    for dir in "${world_dirs_now[@]}"; do
+      printf ' - %s: %s files, %s bytes, %s region files, %s playerdata files\n' \
+        "$dir" \
+        "$(find "$dir" -type f | wc -l | tr -d ' ')" \
+        "$(du -sb "$dir" | cut -f1)" \
+        "$(count_mca "$dir" region)" \
+        "$(count_playerdata "$dir")"
+    done
+    echo "Plugin data: $(find plugins -type f | wc -l | tr -d ' ') files"
+    echo "UUID/inventory/location/stat data is included."
+    echo "AuthMe password/login database, IP-ban list, logs and tunnel output are excluded."
+  } > "$REPORT_FILE"
+
+  git -C "$backup_repo" init -b "$STATE_BRANCH"
+  git -C "$backup_repo" config user.name "github-actions[bot]"
+  git -C "$backup_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+  git -C "$backup_repo" add server-snapshot
+  git -C "$backup_repo" commit -m "Save Nebula server snapshot run $GITHUB_RUN_ID"
+  local remote_url="${NEBULA_BACKUP_REMOTE:-https://github.com/$GITHUB_REPOSITORY.git}"
+  git -C "$backup_repo" remote add origin "$remote_url"
+  if [ -n "${NEBULA_BACKUP_REMOTE:-}" ]; then
+    # Local bare remotes are used by the validation test only.
+    git -C "$backup_repo" push --force origin "HEAD:refs/heads/$STATE_BRANCH"
+  else
+    if [ -z "$GITHUB_TOKEN" ]; then
+      echo "::error::GITHUB_TOKEN is missing; cannot publish the public snapshot."
+      exit 1
+    fi
+    local auth_header
+    auth_header="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+    git -C "$backup_repo" \
+      -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" \
+      push --force origin "HEAD:refs/heads/$STATE_BRANCH"
+  fi
+
+  echo "Verified snapshot pushed to public branch $STATE_BRANCH."
+  cat "$REPORT_FILE"
+}
+
+case "${1:-}" in
+  restore) restore_snapshot ;;
+  baseline) make_baseline ;;
+  backup) backup_snapshot ;;
+  *)
+    echo "Usage: bash scripts/server-state.sh {restore|baseline|backup}"
+    exit 2
+    ;;
+esac
+ "$RUNNER_TEMP/nebula-archive-paths.txt"; then
     echo "::error::A private authentication, IP-ban, or log path entered the snapshot. Snapshot rejected."
     exit 1
   fi
