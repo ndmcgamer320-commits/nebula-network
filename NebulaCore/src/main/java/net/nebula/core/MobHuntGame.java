@@ -100,6 +100,7 @@ public final class MobHuntGame implements Listener {
     private static final String MOB_SEARCH_TITLE = ChatColor.DARK_AQUA + "Mob Search";
     private static final String ABILITY_TITLE = ChatColor.DARK_PURPLE + "Mob Ability Cooldowns";
     private static final String SETTINGS_TITLE = ChatColor.DARK_AQUA + "Mob Hunt Settings";
+    private static final String ROLE_TAG_TITLE = ChatColor.DARK_PURPLE + "Mob Hunt Role Tags";
     private static final String STATS_TITLE = ChatColor.DARK_GREEN + "Mob Hunt Statistics";
     private static final int HUNTER_HIDE_SECONDS = 15;
     private static final List<String> MOB_TYPES = List.of(
@@ -146,6 +147,7 @@ public final class MobHuntGame implements Listener {
     private int arenaCenterX;
     private int arenaCenterZ;
     private final Set<UUID> searchingMob = new LinkedHashSet<>();
+    private final Map<UUID, String> pendingRoleTagEdits = new java.util.concurrent.ConcurrentHashMap<>();
     private final File statsFile;
     private final org.bukkit.configuration.file.YamlConfiguration stats;
     private final Map<UUID, Integer> spectatorTargets = new HashMap<>();
@@ -159,6 +161,8 @@ public final class MobHuntGame implements Listener {
     }
 
     public void enable() {
+        plugin.getConfig().set("mobhunt.active-role", null);
+        plugin.saveConfig();
         Bukkit.getPluginManager().registerEvents(this, plugin);
         if (!Bukkit.getPluginManager().isPluginEnabled("LibsDisguises")) {
             plugin.getLogger().warning("Mob Hunt is unavailable: LibsDisguises did not load.");
@@ -249,6 +253,10 @@ public final class MobHuntGame implements Listener {
     }
 
     public void handleCommand(Player player, String[] args) {
+        if (args.length > 0 && args[0].equalsIgnoreCase("tags")) {
+            openRoleTagEditor(player);
+            return;
+        }
         if (!ready) {
             player.sendMessage(PREFIX + ChatColor.RED + "Mob Hunt is unavailable until its disguise dependency loads.");
             return;
@@ -265,7 +273,7 @@ public final class MobHuntGame implements Listener {
             case "stats" -> openStats(player);
             case "spectate" -> cycleSpectator(player);
             case "practice" -> { if (args.length > 1 && args[1].equalsIgnoreCase("leave")) leavePractice(player); else startPractice(player); }
-            default -> player.sendMessage(PREFIX + "Use /mobhunt [join|leave|status|settings|stats|spectate|practice [leave]].");
+            default -> player.sendMessage(PREFIX + "Use /mobhunt [join|leave|status|settings|stats|spectate|practice [leave]|tags].");
         }
     }
 
@@ -442,6 +450,7 @@ public final class MobHuntGame implements Listener {
             Player player = Bukkit.getPlayer(id);
             if (player == null) continue;
             resetForRound(player);
+            plugin.getConfig().set("mobhunt.active-role." + id, id.equals(active.hunter) ? "hunter" : "hider");
             if (id.equals(active.hunter)) {
                 player.teleport(randomVillageSpawn());
                 player.setWalkSpeed(0.0f);
@@ -465,6 +474,8 @@ public final class MobHuntGame implements Listener {
                 }
             }
         }
+        plugin.saveConfig();
+        refreshRoleTagDisplays();
         if (hunter != null) {
             active.releaseTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (match != active || active.ending || active.roundEnded) return;
@@ -1191,6 +1202,7 @@ public final class MobHuntGame implements Listener {
         if (active.ending) return;
         active.ending = true;
         active.cancelRoundTasks();
+        clearMatchRoleTags(active);
         int high = active.scores.values().stream().mapToInt(Integer::intValue).max().orElse(0);
         List<UUID> winners = active.scores.entrySet().stream()
                 .filter(entry -> entry.getValue() == high).map(Map.Entry::getKey).toList();
@@ -1338,10 +1350,117 @@ public final class MobHuntGame implements Listener {
         return new Location(world, arenaCenterX + 0.5, arenaBaseY + 1.0, arenaCenterZ + 0.5);
     }
 
+    private boolean canEditRoleTags(Player player) {
+        String rank = plugin.getConfig().getString("ranks." + player.getUniqueId(), "MEMBER");
+        return player.isOp() || player.hasPermission("nebulacore.admin") || player.hasPermission("nebula.admin")
+                || "OWNER".equalsIgnoreCase(rank) || "ADMIN".equalsIgnoreCase(rank);
+    }
+
+    private void openRoleTagEditor(Player player) {
+        if (!canEditRoleTags(player)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Only Admins and the Owner can edit Mob Hunt role tags.");
+            return;
+        }
+        String hiderName = plugin.getConfig().getString("mobhunt.role-tags.hider.name", "HIDER");
+        String hunterName = plugin.getConfig().getString("mobhunt.role-tags.hunter.name", "HUNTER");
+        String hiderColor = plugin.getConfig().getString("mobhunt.role-tags.hider.color", "&b");
+        String hunterColor = plugin.getConfig().getString("mobhunt.role-tags.hunter.color", "&c");
+        Inventory inv = Bukkit.createInventory(null, 27, ROLE_TAG_TITLE);
+        inv.setItem(10, named(Material.NAME_TAG, NebulaHud.formatRankText(hiderColor) + "Hider name: " + hiderName,
+                "Click to edit the Hider tag text"));
+        inv.setItem(12, named(Material.CYAN_DYE, NebulaHud.formatRankText(hiderColor) + "Hider colour: " + hiderColor,
+                "Click to cycle the Hider tag colour"));
+        inv.setItem(14, named(Material.NAME_TAG, NebulaHud.formatRankText(hunterColor) + "Hunter name: " + hunterName,
+                "Click to edit the Hunter tag text"));
+        inv.setItem(16, named(Material.RED_DYE, NebulaHud.formatRankText(hunterColor) + "Hunter colour: " + hunterColor,
+                "Click to cycle the Hunter tag colour"));
+        inv.setItem(22, named(Material.BARRIER, ChatColor.RED + "Reset role tags", "Restore HIDER and HUNTER defaults"));
+        player.openInventory(inv);
+    }
+
+    private void cycleRoleTagColor(Player player, String role) {
+        List<String> colors = List.of("&0", "&1", "&2", "&3", "&4", "&5", "&6", "&7", "&8", "&9", "&a", "&b", "&c", "&d", "&e", "&f");
+        String path = "mobhunt.role-tags." + role + ".color";
+        String current = plugin.getConfig().getString(path, role.equals("hunter") ? "&c" : "&b");
+        int index = colors.indexOf(current.toLowerCase(java.util.Locale.ROOT));
+        plugin.getConfig().set(path, colors.get((index + 1) % colors.size()));
+        plugin.saveConfig();
+        refreshRoleTagDisplays();
+        openRoleTagEditor(player);
+    }
+
+    private void refreshRoleTagDisplays() {
+        if (plugin instanceof NebulaCore core) {
+            for (Player online : Bukkit.getOnlinePlayers()) core.refreshRankDisplay(online);
+        }
+    }
+
+    private void clearMatchRoleTags(Match active) {
+        for (UUID id : active.players) plugin.getConfig().set("mobhunt.active-role." + id, null);
+        plugin.saveConfig();
+        refreshRoleTagDisplays();
+    }
+
+    @EventHandler
+    public void onRoleTagChat(AsyncPlayerChatEvent event) {
+        Player player = event.getPlayer();
+        String role = pendingRoleTagEdits.remove(player.getUniqueId());
+        if (role == null) return;
+        event.setCancelled(true);
+        String input = event.getMessage().trim();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!canEditRoleTags(player)) {
+                player.sendMessage(PREFIX + ChatColor.RED + "You no longer have permission to edit role tags.");
+                return;
+            }
+            if (input.equalsIgnoreCase("cancel")) {
+                player.sendMessage(PREFIX + "Role-tag edit cancelled.");
+                openRoleTagEditor(player);
+                return;
+            }
+            if (input.length() < 1 || input.length() > 12 || !input.matches("[A-Za-z0-9 _-]+")) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Use 1-12 letters, numbers, spaces, _ or -. Type again, or cancel.");
+                pendingRoleTagEdits.put(player.getUniqueId(), role);
+                return;
+            }
+            plugin.getConfig().set("mobhunt.role-tags." + role + ".name", input);
+            plugin.saveConfig();
+            refreshRoleTagDisplays();
+            player.sendMessage(PREFIX + ChatColor.GREEN + role.toUpperCase(java.util.Locale.ROOT) + " tag name updated.");
+            openRoleTagEditor(player);
+        });
+    }
+
+    @EventHandler
+    public void onRoleTagMenuDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getView().getTitle().equals(ROLE_TAG_TITLE)) event.setCancelled(true);
+    }
+
     @EventHandler
     public void onMenuClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         String title = event.getView().getTitle();
+        if (title.equals(ROLE_TAG_TITLE)) {
+            event.setCancelled(true);
+            if (!(event.getWhoClicked() instanceof Player editor) || !canEditRoleTags(editor)) return;
+            if (event.getRawSlot() == 10 || event.getRawSlot() == 14) {
+                String role = event.getRawSlot() == 10 ? "hider" : "hunter";
+                pendingRoleTagEdits.put(editor.getUniqueId(), role);
+                editor.closeInventory();
+                editor.sendMessage(PREFIX + "Type the new " + role.toUpperCase(java.util.Locale.ROOT) + " tag name in chat (1-12 characters). Type cancel to stop.");
+            } else if (event.getRawSlot() == 12) cycleRoleTagColor(editor, "hider");
+            else if (event.getRawSlot() == 16) cycleRoleTagColor(editor, "hunter");
+            else if (event.getRawSlot() == 22) {
+                plugin.getConfig().set("mobhunt.role-tags.hider.name", "HIDER");
+                plugin.getConfig().set("mobhunt.role-tags.hider.color", "&b");
+                plugin.getConfig().set("mobhunt.role-tags.hunter.name", "HUNTER");
+                plugin.getConfig().set("mobhunt.role-tags.hunter.color", "&c");
+                plugin.saveConfig();
+                refreshRoleTagDisplays();
+                openRoleTagEditor(editor);
+            }
+            return;
+        }
         if (title.equals(SETTINGS_TITLE)) {
             event.setCancelled(true);
             String base = "mobhunt.player-settings." + player.getUniqueId() + ".";
@@ -1592,6 +1711,9 @@ public final class MobHuntGame implements Listener {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
         if (queue.remove(id) && queue.size() < MIN_PLAYERS) cancelQueueCountdown();
+        plugin.getConfig().set("mobhunt.active-role." + id, null);
+        plugin.saveConfig();
+        refreshRoleTagDisplays();
 
         // PlayerQuitEvent fires before Bukkit saves player data. Restore the
         // pre-game snapshot now so disconnecting cannot save a temporary kit.
