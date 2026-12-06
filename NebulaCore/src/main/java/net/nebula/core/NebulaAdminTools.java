@@ -935,15 +935,15 @@ public final class NebulaAdminTools implements Listener {
         String prompt = rankPrompts.remove(id);
         if (prompt == null) return;
         event.setCancelled(true);
-        String message = event.getMessage().trim();
+        String message = event.getMessage();
         Bukkit.getScheduler().runTask(plugin, () -> {
             Player player = Bukkit.getPlayer(id);
             if (player == null || !player.isOnline()) return;
-            if (message.equalsIgnoreCase("cancel")) { player.sendMessage(PREFIX + "Cancelled."); openRankManager(player); return; }
+            if (message.trim().equalsIgnoreCase("cancel")) { player.sendMessage(PREFIX + "Cancelled."); openRankManager(player); return; }
             String[] parts = prompt.split("\\|", 2);
             String type = parts[0], rank = parts.length > 1 ? parts[1] : "";
             if (type.equals("CREATE")) {
-                String key = message.toUpperCase(Locale.ROOT);
+                String key = message.trim().toUpperCase(Locale.ROOT);
                 if (!key.matches("[A-Z0-9_]{2,16}") || plugin.getConfig().contains("rank-settings." + key)) {
                     player.sendMessage(PREFIX + ChatColor.RED + "Invalid or existing rank ID."); openRankManager(player); return;
                 }
