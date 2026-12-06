@@ -206,7 +206,7 @@ backup_snapshot() {
     -- "${archive_paths[@]}"
 
   tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/nebula-archive-paths.txt"
-  if grep -Eiq '(^|/)(AuthMe|authme|VitaminMCP|vitaminmcp|banned-ips\.json|logs|crash-reports)(/|$)|(^|/)(server-console\.log|playit\.log) "$RUNNER_TEMP/nebula-archive-paths.txt"; then
+  if grep -Eiq '(^|/)(AuthMe|authme|VitaminMCP|vitaminmcp|banned-ips\.json|logs|crash-reports)(/|$)|(^|/)(server-console\.log|playit\.log)$' "$RUNNER_TEMP/nebula-archive-paths.txt"; then
     echo "::error::A private authentication, IP-ban, or log path entered the snapshot. Snapshot rejected."
     exit 1
   fi
