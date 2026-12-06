@@ -131,7 +131,9 @@ jobs:
           export NEBULA_INSTALLER="$RUNNER_TEMP/nebula-plugin-installer.sh"
           bash -n "$RUNNER_TEMP/nebula-plugin-installer.sh"
           bash -n scripts/server-state.sh
-          echo "Plugin installer and persistent server-state script shell syntax are valid."
+          bash -n scripts/test-server-state.sh
+          bash scripts/test-server-state.sh
+          echo "Plugin installer syntax and server snapshot restore integration test passed."
 
       - name: Dry-run the actual plugin installation and config edits
         shell: bash
