@@ -240,11 +240,12 @@ public final class NebulaHud implements Listener {
         long used = runtime.totalMemory() - runtime.freeMemory();
         long max = runtime.maxMemory();
         String memory = gb(used) + "/" + gb(max) + " GB";
-        String header = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "✦ NEBULA NETWORK ✦\n"
-                + ChatColor.LIGHT_PURPLE + "Survival  •  Games  •  Community";
-        String footer = ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size()
-                + ChatColor.DARK_GRAY + "  |  " + ChatColor.AQUA + "RAM: " + memory
-                + ChatColor.DARK_GRAY + "\n" + ChatColor.LIGHT_PURPLE + "Have a great time!";
+        String headerText = plugin.getConfig().getString("hud.tab.header", "✦ NEBULA NETWORK ✦\\nSurvival  •  Games  •  Community");
+        String footerText = plugin.getConfig().getString("hud.tab.footer", "Online: " + Bukkit.getOnlinePlayers().size() + "  |  RAM: " + memory + "\\nHave a great time!");
+        ChatColor headerColor = hudColor("hud.tab.header-color", ChatColor.DARK_PURPLE);
+        ChatColor footerColor = hudColor("hud.tab.footer-color", ChatColor.GRAY);
+        String header = headerColor + "" + ChatColor.BOLD + formatRankText(headerText);
+        String footer = footerColor + formatRankText(footerText.replace("%online%", String.valueOf(Bukkit.getOnlinePlayers().size())).replace("%ram%", memory));
         player.setPlayerListHeaderFooter(header, footer);
         player.setPlayerListName(rankPrefix(rank) + ChatColor.WHITE + player.getName());
     }
@@ -270,7 +271,7 @@ public final class NebulaHud implements Listener {
         }
         Objective objective = board.getObjective("nebula");
         if (objective == null) {
-            objective = board.registerNewObjective("nebula", "dummy", ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA");
+            objective = board.registerNewObjective("nebula", "dummy", hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "" + ChatColor.BOLD + formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA")));
             objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         }
         List<String> old = previousLines.getOrDefault(id, List.of());
@@ -279,18 +280,26 @@ public final class NebulaHud implements Listener {
         Runtime runtime = Runtime.getRuntime();
         String worldName = player.getWorld().equals(lobby.getWorld()) ? "Lobby" : player.getWorld().getName();
         List<String> lines = new ArrayList<>();
+        ChatColor labelColor = hudColor("hud.scoreboard.label-color", ChatColor.GRAY);
+        ChatColor accentColor = hudColor("hud.scoreboard.accent-color", ChatColor.AQUA);
         lines.add(ChatColor.DARK_GRAY + "----------------");
         String rank = getRank(player);
-        lines.add(ChatColor.GRAY + "Rank: " + rankColor(rank) + ChatColor.stripColor(rankDisplay(rank)));
-        lines.add(ChatColor.GRAY + "Online: " + ChatColor.WHITE + Bukkit.getOnlinePlayers().size() + "/20");
-        lines.add(ChatColor.GRAY + "RAM: " + ChatColor.AQUA + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
-        lines.add(ChatColor.GRAY + "World: " + ChatColor.YELLOW + worldName);
-        lines.add(ChatColor.GRAY + "Playtime: " + ChatColor.GREEN + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
-        lines.add(ChatColor.DARK_PURPLE + "nebulanetwork");
+        lines.add(labelColor + "Rank: " + rankColor(rank) + ChatColor.stripColor(rankDisplay(rank)));
+        lines.add(labelColor + "Online: " + accentColor + Bukkit.getOnlinePlayers().size() + "/20");
+        lines.add(labelColor + "RAM: " + accentColor + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
+        lines.add(labelColor + "World: " + accentColor + worldName);
+        lines.add(labelColor + "Playtime: " + accentColor + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
+        lines.add(hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "nebulanetwork");
         int score = lines.size();
         for (String line : lines) objective.getScore(line).setScore(score--);
         previousLines.put(id, lines);
         if (player.getScoreboard() != board) player.setScoreboard(board);
+    }
+
+    private ChatColor hudColor(String path, ChatColor fallback) {
+        String raw = plugin.getConfig().getString(path, fallback.name());
+        try { return ChatColor.valueOf(raw.toUpperCase(Locale.ROOT)); }
+        catch (IllegalArgumentException ex) { return fallback; }
     }
 
     private String gb(long bytes) {
