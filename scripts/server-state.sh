@@ -180,6 +180,10 @@ backup_snapshot() {
     echo "::error::plugins/ is missing after shutdown. Snapshot rejected."
     exit 1
   fi
+  if [ ! -s paper.jar ]; then
+    echo "::error::paper.jar is missing after shutdown. Snapshot rejected."
+    exit 1
+  fi
 
   rm -f "$ARCHIVE"
   local archive_paths=("${world_dirs_now[@]}" plugins)
@@ -257,12 +261,22 @@ backup_snapshot() {
   git -C "$backup_repo" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
   git -C "$backup_repo" add server-snapshot
   git -C "$backup_repo" commit -m "Save Nebula server snapshot run $GITHUB_RUN_ID"
-  git -C "$backup_repo" remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
-  local auth_header
-  auth_header="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-  git -C "$backup_repo" \
-    -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" \
-    push --force origin "HEAD:refs/heads/$STATE_BRANCH"
+  local remote_url="${NEBULA_BACKUP_REMOTE:-https://github.com/$GITHUB_REPOSITORY.git}"
+  git -C "$backup_repo" remote add origin "$remote_url"
+  if [ -n "${NEBULA_BACKUP_REMOTE:-}" ]; then
+    # Local bare remotes are used by the validation test only.
+    git -C "$backup_repo" push --force origin "HEAD:refs/heads/$STATE_BRANCH"
+  else
+    if [ -z "$GITHUB_TOKEN" ]; then
+      echo "::error::GITHUB_TOKEN is missing; cannot publish the public snapshot."
+      exit 1
+    fi
+    local auth_header
+    auth_header="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+    git -C "$backup_repo" \
+      -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth_header" \
+      push --force origin "HEAD:refs/heads/$STATE_BRANCH"
+  fi
 
   echo "Verified snapshot pushed to public branch $STATE_BRANCH."
   cat "$REPORT_FILE"
