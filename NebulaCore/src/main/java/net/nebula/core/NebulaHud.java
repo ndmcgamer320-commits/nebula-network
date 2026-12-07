@@ -296,7 +296,7 @@ public final class NebulaHud implements Listener {
         ChatColor accentColor = hudColor("hud.scoreboard.accent-color", ChatColor.AQUA);
         lines.add(ChatColor.DARK_GRAY + "----------------");
         String rank = getRank(player);
-        lines.add(labelColor + "Rank: " + rankColor(rank) + ChatColor.stripColor(rankDisplay(rank)));
+        lines.add(labelColor + "Rank: " + rankDisplay(rank));
         lines.add(labelColor + "Online: " + accentColor + Bukkit.getOnlinePlayers().size() + "/20");
         lines.add(labelColor + "RAM: " + accentColor + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
         lines.add(labelColor + "World: " + accentColor + worldName);
