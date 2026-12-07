@@ -34,6 +34,9 @@ public final class NebulaGames implements Listener {
     private static final String BW_MENU = ChatColor.DARK_PURPLE + "BedWars Queues";
     private static final String DUEL_MENU = ChatColor.DARK_PURPLE + "Duels";
     private static final String EDIT_MENU = ChatColor.DARK_PURPLE + "CPvP Kit Editor";
+    private static final String MACE_MENU = ChatColor.GOLD + "Mace Kit Editor";
+    private static final String CATALOGUE_PREFIX = ChatColor.DARK_PURPLE + "Nebula Catalogue:";
+    private static final String ENCHANT_PREFIX = ChatColor.DARK_PURPLE + "Kit Enchants:";
     private static final String SHOP_MENU = ChatColor.GOLD + "BedWars Item Shop";
     private static final String PILLARS_MENU = ChatColor.DARK_PURPLE + "Lucky Pillars Queue";
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
@@ -47,6 +50,13 @@ public final class NebulaGames implements Listener {
     private BedWarsMatch activeBedWars;
     private final Map<UUID, BedWarsMatch> bedWarsPlayers = new HashMap<>();
     private final Deque<UUID> duelQueue = new ArrayDeque<>();
+    private final Deque<UUID> maceQueue = new ArrayDeque<>();
+    private final Map<String, Deque<UUID>> customModeQueues = new LinkedHashMap<>();
+    private final Map<String, Map<UUID, ItemStack[]>> customModeKits = new HashMap<>();
+    private final Map<UUID, Integer> selectedKitSlots = new HashMap<>();
+    private final Map<UUID, ItemStack[]> maceKits = new HashMap<>();
+    private File maceKitFile;
+    private YamlConfiguration maceKitConfig;
     private final LinkedHashSet<UUID> pillarsQueue = new LinkedHashSet<>();
     private final Map<UUID, PillarsMatch> pillarsPlayers = new HashMap<>();
     private BukkitTask pillarsQueueTask;
@@ -70,6 +80,7 @@ public final class NebulaGames implements Listener {
 
     public void enable() {
         loadCustomKits();
+        loadMaceKits();
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnLobbyNpcs, 40L);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnBedWarsShops, 30L);
@@ -128,7 +139,7 @@ public final class NebulaGames implements Listener {
         UUID id = player.getUniqueId();
         boolean queuedBedWars = bedWarsQueue.values().stream().anyMatch(queue -> queue.contains(id));
         if (queuedBedWars || bedWarsPlayers.containsKey(id) || duelPlayers.containsKey(id)
-                || duelQueue.contains(id) || pillarsPlayers.containsKey(id) || snapshots.containsKey(id)
+                || isInAnyDuelQueue(id) || pillarsPlayers.containsKey(id) || snapshots.containsKey(id)
                 || player.getWorld().getName().equals("mob_hunt") || player.getWorld().getName().equals("mob_hunt_practice")) {
             player.sendMessage(PREFIX + ChatColor.RED + "Leave your current game or queue first.");
             return;
@@ -272,11 +283,25 @@ public final class NebulaGames implements Listener {
     }
 
     public void openDuelMenu(Player player) {
-        Inventory inv = Bukkit.createInventory(null, 27, DUEL_MENU);
-        inv.setItem(11, named(Material.IRON_SWORD, ChatColor.AQUA + "Player Duel Queue", "Queue for a duel against another player"));
-        inv.setItem(13, named(Material.ZOMBIE_HEAD, ChatColor.GREEN + "Practice Bot", "Start a solo duel against the training bot"));
-        inv.setItem(15, named(Material.CHEST, ChatColor.LIGHT_PURPLE + "Edit CPvP Kit", "Customize the kit used in duels"));
-        inv.setItem(22, named(Material.BARRIER, ChatColor.RED + "Leave Queue", "Leave the duel queue"));
+        Inventory inv = Bukkit.createInventory(null, 54, DUEL_MENU);
+        inv.setItem(10, named(Material.END_CRYSTAL, ChatColor.AQUA + "CPvP Queue", "Crystal PvP matchmaking"));
+        inv.setItem(12, named(Material.MACE, ChatColor.GOLD + "Mace Queue", "Separate mace duel matchmaking"));
+        inv.setItem(14, named(Material.ZOMBIE_HEAD, ChatColor.GREEN + "Practice Bot", "Start a solo CPvP practice duel"));
+        inv.setItem(16, named(Material.CHEST, ChatColor.LIGHT_PURPLE + "Edit CPvP Kit", "Customize your personal CPvP kit"));
+        inv.setItem(18, named(Material.MACE, ChatColor.GOLD + "Edit Mace Kit", "Customize your personal Mace kit"));
+        inv.setItem(22, named(Material.BARRIER, ChatColor.RED + "Leave Queue", "Leave all duel queues"));
+        ConfigurationSection modes = customKitConfig == null ? null : customKitConfig.getConfigurationSection("modes");
+        if (modes != null) {
+            int slot = 27;
+            for (String mode : modes.getKeys(false)) {
+                if (slot > 53) break;
+                Material icon;
+                try { icon = Material.valueOf(modes.getString(mode + ".icon", "DIAMOND_SWORD")); }
+                catch (IllegalArgumentException ex) { icon = Material.DIAMOND_SWORD; }
+                inv.setItem(slot++, named(icon, ChatColor.LIGHT_PURPLE + mode,
+                        "Left-click: join this mode's separate queue", "Right-click: edit your personal kit"));
+            }
+        }
         player.openInventory(inv);
     }
 
@@ -292,9 +317,17 @@ public final class NebulaGames implements Listener {
         if (args.length > 0) {
             switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "bot", "practice" -> startBotDuel(player);
-                case "queue", "join" -> queueDuel(player);
+                case "queue", "join" -> {
+                    if (args.length > 1 && args[1].equalsIgnoreCase("mace")) queueMaceDuel(player);
+                    else if (args.length > 1) queueCustomMode(player, args[1]);
+                    else queueDuel(player);
+                }
                 case "leave", "cancel" -> leaveDuelQueue(player);
-                case "edit", "kit" -> openKitEditor(player);
+                case "edit", "kit" -> {
+                    if (args.length > 1 && args[1].equalsIgnoreCase("mace")) openMaceKitEditor(player);
+                    else if (args.length > 1 && !args[1].equalsIgnoreCase("cpvp")) openCustomKitEditor(player, args[1]);
+                    else openKitEditor(player);
+                }
                 default -> openDuelMenu(player);
             }
             return;
@@ -308,7 +341,7 @@ public final class NebulaGames implements Listener {
             return;
         }
         UUID id = player.getUniqueId();
-        boolean queuedForDuel = duelQueue.contains(id);
+        boolean queuedForDuel = isInAnyDuelQueue(id);
         if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id) || queuedForDuel) {
             player.sendMessage(PREFIX + "Finish your current game or leave your duel queue first.");
             return;
@@ -461,6 +494,8 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + "Finish your current game or leave your BedWars queue first.");
             return;
         }
+        removeFromCustomQueues(id);
+        maceQueue.remove(id);
         if (!duelQueue.contains(id)) duelQueue.addLast(id);
         player.sendMessage(PREFIX + "You joined the CPvP duel queue. Waiting for another player...");
         startNextQueuedDuel();
@@ -469,15 +504,216 @@ public final class NebulaGames implements Listener {
     private void startNextQueuedDuel() {
         if (duelArenaOccupied) return;
         while (duelQueue.size() >= 2) {
-            UUID first = duelQueue.pollFirst();
-            UUID second = duelQueue.pollFirst();
-            Player a = Bukkit.getPlayer(first);
-            Player b = Bukkit.getPlayer(second);
-            if (a != null && b != null && a.isOnline() && b.isOnline()) {
-                startPlayerDuel(a, b);
-                return;
+            UUID first = duelQueue.pollFirst(), second = duelQueue.pollFirst();
+            Player a = Bukkit.getPlayer(first), b = Bukkit.getPlayer(second);
+            if (a != null && b != null && a.isOnline() && b.isOnline()) { startPlayerDuel(a, b, "CPVP"); return; }
+        }
+        while (maceQueue.size() >= 2) {
+            UUID first = maceQueue.pollFirst(), second = maceQueue.pollFirst();
+            Player a = Bukkit.getPlayer(first), b = Bukkit.getPlayer(second);
+            if (a != null && b != null && a.isOnline() && b.isOnline()) { startPlayerDuel(a, b, "MACE"); return; }
+        }
+        for (Map.Entry<String, Deque<UUID>> entry : customModeQueues.entrySet()) {
+            Deque<UUID> queue = entry.getValue();
+            while (queue.size() >= 2) {
+                UUID first = queue.pollFirst(), second = queue.pollFirst();
+                Player a = Bukkit.getPlayer(first), b = Bukkit.getPlayer(second);
+                if (a != null && b != null && a.isOnline() && b.isOnline()) { startPlayerDuel(a, b, entry.getKey()); return; }
             }
         }
+    }
+
+    private boolean isInAnyDuelQueue(UUID id) {
+        if (duelQueue.contains(id) || maceQueue.contains(id)) return true;
+        return customModeQueues.values().stream().anyMatch(q -> q.contains(id));
+    }
+
+    private void removeFromCustomQueues(UUID id) {
+        for (Deque<UUID> queue : customModeQueues.values()) queue.remove(id);
+    }
+
+    private void queueCustomMode(Player player, String requestedMode) {
+        String mode = requestedMode.toUpperCase(Locale.ROOT);
+        if (customKitConfig == null || !customKitConfig.contains("modes." + mode + ".icon")) {
+            player.sendMessage(PREFIX + ChatColor.RED + "That custom duel mode does not exist."); return;
+        }
+        UUID id = player.getUniqueId();
+        boolean queuedBedWars = bedWarsQueue.values().stream().anyMatch(q -> q.contains(id));
+        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id) || queuedBedWars || pillarsPlayers.containsKey(id)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Finish your current game first."); return;
+        }
+        leaveDuelQueue(player);
+        customModeQueues.computeIfAbsent(mode, key -> new ArrayDeque<>()).addLast(id);
+        player.sendMessage(PREFIX + "Joined " + mode + " queue. Waiting for another player...");
+        startNextQueuedDuel();
+    }
+
+    public boolean handleAddCommand(Player player, String[] args) {
+        if (!player.hasPermission("nebulacore.admin")) {
+            player.sendMessage(PREFIX + ChatColor.RED + "You need admin permission to add duel modes."); return true;
+        }
+        if (args.length != 1) { player.sendMessage(PREFIX + "Hold an item and use /add <kitname>."); return true; }
+        Material icon = player.getInventory().getItemInMainHand().getType();
+        String mode = args[0].toUpperCase(Locale.ROOT);
+        if (icon.isAir() || !icon.isItem() || !mode.matches("[A-Z][A-Z0-9_]{1,15}")
+                || mode.equals("CPVP") || mode.equals("MACE") || customKitConfig.contains("modes." + mode)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Use a valid unused name (2-16 letters/numbers/_) and hold a menu icon."); return true;
+        }
+        customKitConfig.set("modes." + mode + ".icon", icon.name());
+        customKitConfig.set("modes." + mode + ".display", mode);
+        try { customKitConfig.save(customKitFile); }
+        catch (IOException ex) { player.sendMessage(PREFIX + ChatColor.RED + "Could not save this mode."); return true; }
+        player.sendMessage(PREFIX + ChatColor.GREEN + mode + " added with its own queue and personal kit editor.");
+        return true;
+    }
+
+    private void addKitEditorControls(Inventory inv, String mode) {
+        inv.setItem(50, named(Material.CHEST, ChatColor.AQUA + "Item Catalogue", "Choose any item without owning it"));
+        inv.setItem(51, named(Material.ENCHANTING_TABLE, ChatColor.LIGHT_PURPLE + "Enchant Item", "Select an item slot first, then choose an enchantment"));
+        inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Save & Close", "Your kit saves automatically when closed"));
+    }
+
+    private String editorTitle(String mode) {
+        if ("CPVP".equalsIgnoreCase(mode)) return EDIT_MENU;
+        if ("MACE".equalsIgnoreCase(mode)) return MACE_MENU;
+        return "Kit: " + mode.toUpperCase(Locale.ROOT);
+    }
+
+    private void openKitEditorForMode(Player player, String mode) {
+        if ("CPVP".equalsIgnoreCase(mode)) openKitEditor(player);
+        else if ("MACE".equalsIgnoreCase(mode)) openMaceKitEditor(player);
+        else openCustomKitEditor(player, mode);
+    }
+
+    private ItemStack[] getKitForMode(Player player, String mode) {
+        if ("CPVP".equalsIgnoreCase(mode)) return customKits.getOrDefault(player.getUniqueId(), buildDefaultKitArray());
+        if ("MACE".equalsIgnoreCase(mode)) return maceKits.getOrDefault(player.getUniqueId(), defaultMaceKit());
+        return loadCustomModeKit(player.getUniqueId(), mode);
+    }
+
+    private Inventory kitArrayInventory(ItemStack[] kit) {
+        Inventory inv = Bukkit.createInventory(null, 54, "Nebula Kit Save");
+        for (int i=0;i<36;i++) inv.setItem(i, cloneItem(kit[i]));
+        for (int i=0;i<4;i++) inv.setItem(45+i, cloneItem(kit[36+i]));
+        inv.setItem(49, cloneItem(kit[40]));
+        return inv;
+    }
+
+    private void persistKitForMode(Player player, String mode, ItemStack[] kit) {
+        Inventory snapshot = kitArrayInventory(kit);
+        if ("CPVP".equalsIgnoreCase(mode)) saveKit(player, snapshot);
+        else if ("MACE".equalsIgnoreCase(mode)) saveMaceKit(player, snapshot);
+        else saveCustomModeKit(player, snapshot, mode.toUpperCase(Locale.ROOT));
+    }
+
+    private void openItemCatalogue(Player player, String mode, int page) {
+        Inventory inv = Bukkit.createInventory(null, 54, CATALOGUE_PREFIX + mode + ":" + page);
+        List<Material> materials = Arrays.stream(Material.values())
+                .filter(Material::isItem)
+                .filter(m -> m != Material.AIR && m != Material.ENCHANTED_GOLDEN_APPLE)
+                .sorted(Comparator.comparing(Material::name))
+                .toList();
+        int start = page * 45;
+        for (int i=0;i<45 && start+i<materials.size();i++) {
+            Material material = materials.get(start+i);
+            inv.setItem(i, named(material, ChatColor.WHITE + material.name(), "Click to add to your " + mode + " kit"));
+        }
+        if (page > 0) inv.setItem(45, named(Material.ARROW, ChatColor.YELLOW + "Previous page"));
+        inv.setItem(49, named(Material.BOOK, ChatColor.AQUA + "Back to Kit Editor"));
+        if (start+45 < materials.size()) inv.setItem(53, named(Material.ARROW, ChatColor.YELLOW + "Next page"));
+        player.openInventory(inv);
+    }
+
+    private void openKitEnchantments(Player player, String mode) {
+        Inventory inv = Bukkit.createInventory(null, 54, ENCHANT_PREFIX + mode);
+        int slot = 0;
+        for (org.bukkit.enchantments.Enchantment enchantment : Registry.ENCHANTMENT) {
+            if (slot >= 45) break;
+            ItemStack display = named(Material.ENCHANTED_BOOK, ChatColor.LIGHT_PURPLE + enchantment.getKey().getKey(),
+                    "Maximum level: " + enchantment.getMaxLevel(), "Click to apply to the selected kit slot");
+            inv.setItem(slot++, display);
+        }
+        inv.setItem(49, named(Material.BOOK, ChatColor.AQUA + "Back to Kit Editor"));
+        player.openInventory(inv);
+    }
+
+    private void applyCatalogueItem(Player player, String mode, Material material) {
+        ItemStack[] kit = getKitForMode(player, mode);
+        int slot = -1;
+        for (int i=0;i<36;i++) if (kit[i] == null || kit[i].getType().isAir()) { slot=i; break; }
+        if (slot < 0) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Your kit storage is full. Make an empty slot first.");
+            openKitEditorForMode(player, mode); return;
+        }
+        kit[slot] = new ItemStack(material);
+        persistKitForMode(player, mode, kit);
+        openKitEditorForMode(player, mode);
+    }
+
+    private void applyKitEnchantment(Player player, String mode, org.bukkit.enchantments.Enchantment enchantment) {
+        Integer slot = selectedKitSlots.get(player.getUniqueId());
+        if (slot == null || slot < 0 || slot >= 41) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Click an item slot in your kit first, then choose an enchantment.");
+            openKitEditorForMode(player, mode); return;
+        }
+        ItemStack[] kit = getKitForMode(player, mode);
+        ItemStack item = kit[slot];
+        if (item == null || item.getType().isAir()) {
+            player.sendMessage(PREFIX + ChatColor.RED + "That kit slot is empty. Add an item first.");
+            openKitEditorForMode(player, mode); return;
+        }
+        item.addUnsafeEnchantment(enchantment, enchantment.getMaxLevel());
+        kit[slot] = item;
+        persistKitForMode(player, mode, kit);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "Applied " + enchantment.getKey().getKey() + " " + enchantment.getMaxLevel() + ".");
+        openKitEditorForMode(player, mode);
+    }
+
+    private void openCustomKitEditor(Player player, String rawMode) {
+        String mode = rawMode.toUpperCase(Locale.ROOT);
+        if (customKitConfig == null || !customKitConfig.contains("modes." + mode + ".icon")) {
+            player.sendMessage(PREFIX + ChatColor.RED + "That custom mode does not exist."); return;
+        }
+        Inventory inv = Bukkit.createInventory(player, 54, "Kit: " + mode);
+        ItemStack[] kit = loadCustomModeKit(player.getUniqueId(), mode);
+        for (int i=0;i<36;i++) inv.setItem(i, cloneItem(kit[i]));
+        for (int i=0;i<4;i++) inv.setItem(45+i, cloneItem(kit[36+i]));
+        inv.setItem(49, cloneItem(kit[40]));
+        addKitEditorControls(inv, mode);
+        player.openInventory(inv);
+    }
+
+    private ItemStack[] loadCustomModeKit(UUID id, String mode) {
+        Map<UUID, ItemStack[]> kits = customModeKits.computeIfAbsent(mode, key -> new HashMap<>());
+        if (kits.containsKey(id)) return kits.get(id);
+        String base = "mode-kits." + mode + "." + id;
+        ItemStack[] kit = new ItemStack[41];
+        if (customKitConfig.getBoolean(base + ".saved", false)) {
+            for (int i=0;i<36;i++) kit[i] = cloneItem(customKitConfig.getItemStack(base + ".storage." + i));
+            for (int i=0;i<4;i++) kit[36+i] = cloneItem(customKitConfig.getItemStack(base + ".armor." + i));
+            kit[40] = cloneItem(customKitConfig.getItemStack(base + ".offhand"));
+        } else {
+            ItemStack[] defaults = buildDefaultKitArray();
+            for (int i=0;i<defaults.length;i++) kit[i] = cloneItem(defaults[i]);
+        }
+        kits.put(id, kit);
+        return kit;
+    }
+
+    private void saveCustomModeKit(Player player, Inventory inv, String mode) {
+        ItemStack[] kit = new ItemStack[41];
+        for (int i=0;i<36;i++) kit[i] = cloneItem(inv.getItem(i));
+        for (int i=0;i<4;i++) kit[36+i] = cloneItem(inv.getItem(45+i));
+        kit[40] = cloneItem(inv.getItem(49));
+        customModeKits.computeIfAbsent(mode, key -> new HashMap<>()).put(player.getUniqueId(), kit);
+        String base = "mode-kits." + mode + "." + player.getUniqueId();
+        customKitConfig.set(base, null);
+        customKitConfig.set(base + ".saved", true);
+        for (int i=0;i<36;i++) if(kit[i]!=null && !kit[i].getType().isAir()) customKitConfig.set(base + ".storage." + i, kit[i]);
+        for (int i=0;i<4;i++) if(kit[36+i]!=null && !kit[36+i].getType().isAir()) customKitConfig.set(base + ".armor." + i, kit[36+i]);
+        if(kit[40]!=null && !kit[40].getType().isAir()) customKitConfig.set(base + ".offhand", kit[40]);
+        try { customKitConfig.save(customKitFile); player.sendMessage(PREFIX + ChatColor.GREEN + "Your " + mode + " kit was saved."); }
+        catch(IOException ex) { plugin.getLogger().severe("Could not save " + mode + " kit for " + player.getUniqueId() + ": " + ex.getMessage()); }
     }
 
     private void tryReleaseDuelArena(DuelMatch match) {
@@ -502,10 +738,80 @@ public final class NebulaGames implements Listener {
 
     private void leaveDuelQueue(Player player) {
         duelQueue.remove(player.getUniqueId());
-        player.sendMessage(PREFIX + "You left the duel queue.");
+        maceQueue.remove(player.getUniqueId());
+        removeFromCustomQueues(player.getUniqueId());
+        player.sendMessage(PREFIX + "You left all duel queues.");
     }
 
-    private void startPlayerDuel(Player a, Player b) {
+    private void queueMaceDuel(Player player) {
+        UUID id = player.getUniqueId();
+        boolean queuedBedWars = bedWarsQueue.values().stream().anyMatch(q -> q.contains(id));
+        if (duelPlayers.containsKey(id) || bedWarsPlayers.containsKey(id) || queuedBedWars || pillarsPlayers.containsKey(id)) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Finish your current game first."); return;
+        }
+        duelQueue.remove(id);
+        removeFromCustomQueues(id);
+        if (!maceQueue.contains(id)) maceQueue.addLast(id);
+        player.sendMessage(PREFIX + "You joined the Mace duel queue. Waiting for another player...");
+        startNextQueuedDuel();
+    }
+
+    private ItemStack[] defaultMaceKit() {
+        ItemStack[] kit = new ItemStack[41];
+        kit[0] = new ItemStack(Material.MACE);
+        kit[1] = new ItemStack(Material.WIND_CHARGE, 16);
+        kit[2] = new ItemStack(Material.ENDER_PEARL, 8);
+        kit[3] = new ItemStack(Material.GOLDEN_APPLE, 8);
+        kit[4] = new ItemStack(Material.TOTEM_OF_UNDYING);
+        System.arraycopy(defaultKitArmor(), 0, kit, 36, 4);
+        return kit;
+    }
+
+    private void openMaceKitEditor(Player player) {
+        Inventory inv = Bukkit.createInventory(player, 54, MACE_MENU);
+        ItemStack[] kit = maceKits.getOrDefault(player.getUniqueId(), defaultMaceKit());
+        for (int i=0;i<36;i++) inv.setItem(i, cloneItem(kit[i]));
+        for (int i=0;i<4;i++) inv.setItem(45+i, cloneItem(kit[36+i]));
+        inv.setItem(49, cloneItem(kit[40]));
+        addKitEditorControls(inv, "MACE");
+        player.openInventory(inv);
+    }
+
+    private void loadMaceKits() {
+        maceKitFile = new File(plugin.getDataFolder(), "mace-kits.yml");
+        maceKitConfig = YamlConfiguration.loadConfiguration(maceKitFile);
+        ConfigurationSection root = maceKitConfig.getConfigurationSection("kits");
+        if (root == null) return;
+        for (String raw : root.getKeys(false)) try {
+            UUID id = UUID.fromString(raw);
+            ConfigurationSection s = root.getConfigurationSection(raw);
+            if (s == null || !s.getBoolean("saved", false)) continue;
+            ItemStack[] kit = new ItemStack[41];
+            for (int i=0;i<36;i++) kit[i] = cloneItem(s.getItemStack("storage."+i));
+            for (int i=0;i<4;i++) kit[36+i] = cloneItem(s.getItemStack("armor."+i));
+            kit[40] = cloneItem(s.getItemStack("offhand"));
+            maceKits.put(id,kit);
+        } catch (IllegalArgumentException ignored) {}
+    }
+
+    private void saveMaceKit(Player player, Inventory inv) {
+        ItemStack[] kit = new ItemStack[41];
+        for (int i=0;i<36;i++) kit[i] = cloneItem(inv.getItem(i));
+        for (int i=0;i<4;i++) kit[36+i] = cloneItem(inv.getItem(45+i));
+        kit[40] = cloneItem(inv.getItem(49));
+        maceKits.put(player.getUniqueId(),kit);
+        String base = "kits."+player.getUniqueId();
+        maceKitConfig.set(base,null);
+        maceKitConfig.set(base+".saved",true);
+        for (int i=0;i<36;i++) if(kit[i]!=null) maceKitConfig.set(base+".storage."+i,kit[i]);
+        for (int i=0;i<4;i++) if(kit[36+i]!=null) maceKitConfig.set(base+".armor."+i,kit[36+i]);
+        if(kit[40]!=null) maceKitConfig.set(base+".offhand",kit[40]);
+        try { maceKitConfig.save(maceKitFile); }
+        catch(IOException ex) { plugin.getLogger().severe("Could not save Mace kit: "+ex.getMessage()); }
+        player.sendMessage(PREFIX+ChatColor.GREEN+"Your personal Mace kit was saved.");
+    }
+
+    private void startPlayerDuel(Player a, Player b, String mode) {
         World world = Bukkit.getWorld("duel_void");
         if (world == null) {
             a.sendMessage(PREFIX + "Duel arena is not loaded.");
@@ -518,13 +824,13 @@ public final class NebulaGames implements Listener {
             return;
         }
         duelArenaOccupied = true;
-        DuelMatch match = new DuelMatch(world, a.getUniqueId(), b.getUniqueId(), null);
+        DuelMatch match = new DuelMatch(world, a.getUniqueId(), b.getUniqueId(), null, mode);
         duelPlayers.put(a.getUniqueId(), match);
         duelPlayers.put(b.getUniqueId(), match);
         snapshots.put(a.getUniqueId(), PlayerSnapshot.capture(a));
         snapshots.put(b.getUniqueId(), PlayerSnapshot.capture(b));
-        prepareDuelPlayer(a, new Location(world, -14.5, 110, 0.5));
-        prepareDuelPlayer(b, new Location(world, 14.5, 110, 0.5));
+        prepareDuelPlayer(a, new Location(world, -14.5, 110, 0.5), mode);
+        prepareDuelPlayer(b, new Location(world, 14.5, 110, 0.5), mode);
         a.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + b.getName() + "!");
         b.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + a.getName() + "!");
     }
@@ -547,10 +853,10 @@ public final class NebulaGames implements Listener {
         }
         leaveDuelQueue(player);
         duelArenaOccupied = true;
-        DuelMatch match = new DuelMatch(world, id, null, null);
+        DuelMatch match = new DuelMatch(world, id, null, null, "CPVP");
         duelPlayers.put(id, match);
         snapshots.put(id, PlayerSnapshot.capture(player));
-        prepareDuelPlayer(player, new Location(world, -14.5, 110, 0.5));
+        prepareDuelPlayer(player, new Location(world, -14.5, 110, 0.5), "CPVP");
 
         Zombie bot = (Zombie) world.spawnEntity(
                 safeDuelSpawn(world, new Location(world, 14.5, 110, 0.5)), EntityType.ZOMBIE);
@@ -608,15 +914,15 @@ public final class NebulaGames implements Listener {
         return safe;
     }
 
-    private void prepareDuelPlayer(Player player, Location spawn) {
+    private void prepareDuelPlayer(Player player, Location spawn, String mode) {
         preparePlayer(player);
         player.teleport(safeDuelSpawn(spawn.getWorld(), spawn));
         player.setFallDistance(0f);
-        player.getInventory().setStorageContents(defaultKitStorage());
-        player.getInventory().setArmorContents(defaultKitArmor());
-        player.getInventory().setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
-        ItemStack[] custom = customKits.get(player.getUniqueId());
-        if (custom != null) applyCustomKit(player, custom);
+        ItemStack[] selected;
+        if ("MACE".equalsIgnoreCase(mode)) selected = maceKits.getOrDefault(player.getUniqueId(), defaultMaceKit());
+        else if ("CPVP".equalsIgnoreCase(mode)) selected = customKits.getOrDefault(player.getUniqueId(), buildDefaultKitArray());
+        else selected = loadCustomModeKit(player.getUniqueId(), mode);
+        applyCustomKit(player, selected);
     }
 
     private ItemStack[] defaultKitStorage() {
@@ -664,7 +970,7 @@ public final class NebulaGames implements Listener {
         for (int i = 0; i < 36; i++) inv.setItem(i, cloneItem(kit[i]));
         for (int i = 0; i < 4; i++) inv.setItem(45 + i, cloneItem(kit[36 + i]));
         inv.setItem(49, cloneItem(kit[40]));
-        inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Close to save", "Close this screen to save your kit"));
+        addKitEditorControls(inv, "CPVP");
         player.openInventory(inv);
     }
 
@@ -744,7 +1050,7 @@ public final class NebulaGames implements Listener {
         if (match.finished) return;
         match.finished = true;
         String result = winnerName == null ? "Draw" : winnerName + " wins";
-        Bukkit.broadcastMessage(PREFIX + ChatColor.GOLD + result + " the CPvP duel!");
+        Bukkit.broadcastMessage(PREFIX + ChatColor.GOLD + result + " the " + match.mode + " duel!");
         if (match.botId != null) {
             Entity entity = Bukkit.getEntity(match.botId);
             if (entity != null) entity.remove();
@@ -811,16 +1117,18 @@ public final class NebulaGames implements Listener {
                 else if (slot == 22) leaveBedWarsQueue(player);
                 player.closeInventory();
             } else if (title.equals(DUEL_MENU)) {
-                if (slot == 11) {
-                    queueDuel(player);
+                if (slot == 10) { queueDuel(player); player.closeInventory(); }
+                else if (slot == 12) { queueMaceDuel(player); player.closeInventory(); }
+                else if (slot == 14) { player.closeInventory(); startBotDuel(player); }
+                else if (slot == 16) { player.closeInventory(); openKitEditor(player); }
+                else if (slot == 18) { player.closeInventory(); openMaceKitEditor(player); }
+                else if (slot >= 27 && slot <= 53 && event.getCurrentItem() != null && event.getCurrentItem().hasItemMeta() && event.getCurrentItem().getItemMeta().hasDisplayName()) {
+                    String mode = ChatColor.stripColor(event.getCurrentItem().getItemMeta().getDisplayName()).toUpperCase(Locale.ROOT);
                     player.closeInventory();
-                } else if (slot == 13) {
-                    player.closeInventory();
-                    startBotDuel(player);
-                } else if (slot == 15) {
-                    player.closeInventory();
-                    openKitEditor(player);
-                } else if (slot == 22) {
+                    if (event.isRightClick()) openCustomKitEditor(player, mode);
+                    else queueCustomMode(player, mode);
+                }
+                else if (slot == 22) {
                     leaveDuelQueue(player);
                     player.closeInventory();
                 }
@@ -829,11 +1137,47 @@ public final class NebulaGames implements Listener {
             }
             return;
         }
-        if (title.equals(EDIT_MENU)) {
-            if (isTopClick(event) && event.getRawSlot() == 53) {
-                event.setCancelled(true);
-                player.closeInventory();
-                return;
+        if (title.startsWith(CATALOGUE_PREFIX)) {
+            event.setCancelled(true);
+            if (!isTopClick(event)) return;
+            String[] parts = title.substring(CATALOGUE_PREFIX.length()).split(":");
+            if (parts.length != 2) return;
+            String mode = parts[0];
+            int page;
+            try { page = Integer.parseInt(parts[1]); } catch (NumberFormatException ex) { return; }
+            int slot = event.getRawSlot();
+            if (slot == 49) openKitEditorForMode(player, mode);
+            else if (slot == 45 && page > 0) openItemCatalogue(player, mode, page-1);
+            else if (slot == 53) openItemCatalogue(player, mode, page+1);
+            else if (slot >= 0 && slot < 45 && event.getCurrentItem() != null) {
+                applyCatalogueItem(player, mode, event.getCurrentItem().getType());
+            }
+            return;
+        }
+        if (title.startsWith(ENCHANT_PREFIX)) {
+            event.setCancelled(true);
+            if (!isTopClick(event)) return;
+            String mode = title.substring(ENCHANT_PREFIX.length());
+            int slot = event.getRawSlot();
+            if (slot == 49) openKitEditorForMode(player, mode);
+            else if (slot >= 0 && slot < 45 && event.getCurrentItem() != null) {
+                String key = ChatColor.stripColor(event.getCurrentItem().getItemMeta().getDisplayName());
+                org.bukkit.enchantments.Enchantment enchantment = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(key));
+                if (enchantment != null) applyKitEnchantment(player, mode, enchantment);
+            }
+            return;
+        }
+        String editorMode = null;
+        if (title.equals(EDIT_MENU)) editorMode = "CPVP";
+        else if (title.equals(MACE_MENU)) editorMode = "MACE";
+        else if (title.startsWith("Kit: ")) editorMode = title.substring(5).toUpperCase(Locale.ROOT);
+        if (editorMode != null) {
+            if (isTopClick(event)) {
+                int slot = event.getRawSlot();
+                if (slot == 53) { event.setCancelled(true); player.closeInventory(); return; }
+                if (slot == 50) { event.setCancelled(true); openItemCatalogue(player, editorMode, 0); return; }
+                if (slot == 51) { event.setCancelled(true); openKitEnchantments(player, editorMode); return; }
+                if (slot < 36 || (slot >= 45 && slot <= 49)) selectedKitSlots.put(player.getUniqueId(), slot < 36 ? slot : (slot == 49 ? 40 : 36 + slot - 45));
             }
             event.setCancelled(false);
         }
@@ -841,8 +1185,11 @@ public final class NebulaGames implements Listener {
 
     @EventHandler
     public void onKitEditorClose(InventoryCloseEvent event) {
-        if (!event.getView().getTitle().equals(EDIT_MENU)) return;
-        if (event.getPlayer() instanceof Player player) saveKit(player, event.getView().getTopInventory());
+        if (!(event.getPlayer() instanceof Player player)) return;
+        String title = event.getView().getTitle();
+        if (title.equals(EDIT_MENU)) saveKit(player, event.getView().getTopInventory());
+        else if (title.equals(MACE_MENU)) saveMaceKit(player, event.getView().getTopInventory());
+        else if (title.startsWith("Kit: ")) saveCustomModeKit(player, event.getView().getTopInventory(), title.substring(5).toUpperCase(Locale.ROOT));
     }
 
     private void buyBedWarsItem(Player player, int slot) {
@@ -1272,10 +1619,11 @@ public final class NebulaGames implements Listener {
         final World world;
         final UUID first;
         final UUID second;
+        final String mode;
         UUID botId;
         boolean finished = false;
-        DuelMatch(World world, UUID first, UUID second, UUID botId) {
-            this.world = world; this.first = first; this.second = second; this.botId = botId;
+        DuelMatch(World world, UUID first, UUID second, UUID botId, String mode) {
+            this.world = world; this.first = first; this.second = second; this.botId = botId; this.mode = mode;
         }
         UUID opponent(UUID id) {
             if (second == null) return null;
