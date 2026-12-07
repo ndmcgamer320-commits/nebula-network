@@ -434,7 +434,7 @@ jobs:
             if [ ! -s "$jar" ]; then
               echo "::error::Required plugin JAR is missing: $jar"
               missing=1
-            elif ! jar tf "$jar" >/dev/null 2>&1; then
+            elif ! python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(1 if (not z.namelist() or z.testzip() is not None) else 0)' "$jar"; then
               echo "::error::Required plugin JAR is corrupt or is not a valid ZIP: $jar"
               missing=1
             else
