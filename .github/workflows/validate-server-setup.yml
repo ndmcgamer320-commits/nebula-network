@@ -122,11 +122,16 @@ jobs:
               if obsolete in mob_hunt_source:
                   raise SystemExit(f"Old Mob Hunt tag-only damage handler remains: {obsolete}")
           duel_source = Path("NebulaCore/src/main/java/net/nebula/core/NebulaGames.java").read_text(encoding="utf-8")
-          for item in ("safeDuelSpawn", "getHighestBlockYAt", "player.setFallDistance(0f)"):
+          for item in ("safeDuelSpawn", "getHighestBlockYAt", "player.setFallDistance(0f)",
+                       "onFastCrystalPlace", "Material.END_CRYSTAL", "EnderCrystal.class",
+                       "customKitFile", "duel-kits.yml", "persistCustomKit", "loadCustomKits"):
               if item not in duel_source:
-                  raise SystemExit(f"Duel safe-spawn correction is missing: {item}")
+                  raise SystemExit(f"Duel spawn/FastCrystal/custom-kit persistence is missing: {item}")
           if "14.5, 101, 0.5" in duel_source or "-14.5, 101, 0.5" in duel_source:
               raise SystemExit("Duel bot/player spawn is still below the grass arena surface.")
+          arena_source = Path("NebulaCore/src/main/java/net/nebula/core/ArenaBuilder.java").read_text(encoding="utf-8")
+          if "entity.remove();" not in arena_source or "public static void buildDuel" not in arena_source:
+              raise SystemExit("Duel arena cleanup of leftover entities/items is missing.")
 
           if "floodgate" in workflow_path.read_text(encoding="utf-8").lower():
               raise SystemExit("Floodgate was found, but it was not requested.")
@@ -153,6 +158,14 @@ jobs:
                   raise SystemExit(f"Encrypted AuthMe regression test is missing: {item}")
           if "cached rank settings must survive" not in test_state_source:
               raise SystemExit("Incomplete-snapshot lobby/rank preservation regression test is missing.")
+          for item in ("ops.json is missing after shutdown", "ops.json was not added to the snapshot archive",
+                       "python3 - ops.json", "plugins paper.jar ops.json"):
+              if item not in state_source:
+                  raise SystemExit(f"OP list persistence protection is missing: {item}")
+          if "rm -f paper.jar ops.json" in state_source:
+              raise SystemExit("Restore must not delete cached ops.json when an older archive omits it.")
+          if "NebulaTest" not in test_state_source or "python3 -m json.tool" not in test_state_source:
+              raise SystemExit("OP list restore regression test is missing.")
           for item in ("contents: write", "scripts/server-state.sh restore",
                        "scripts/server-state.sh baseline", "scripts/server-state.sh backup",
                        "server_stopped == 'true'", "banned-ips.json",
