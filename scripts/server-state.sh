@@ -39,7 +39,7 @@ remove_unshareable_files() {
   rm -f banned-ips.json
   rm -rf logs crash-reports
   rm -f server-console.log playit.log
-  find plugins -type f \\( -name '*.log' -o -name '*.log.*' \\) -delete 2>/dev/null || true
+  find plugins -type f \( -name '*.log' -o -name '*.log.*' \) -delete 2>/dev/null || true
 }
 
 write_authme_passphrase_file() {
