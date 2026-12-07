@@ -32,16 +32,92 @@ count_playerdata() {
 }
 
 remove_unshareable_files() {
-  # AuthMe stores password hashes and login records. Do not put them in the
-  # public snapshot or Actions cache. Players may need to register/login again.
-  rm -rf plugins/AuthMe plugins/authme
+  # AuthMe's database is persisted separately in an encrypted AES-256 archive.
+  # Never delete it here: doing so would erase every player's registration.
   # VitaminMCP writes a private authentication token into config.yml.
-  # Exclude its generated config directory from both the public backup and cache.
   rm -rf plugins/VitaminMCP plugins/vitaminmcp
   rm -f banned-ips.json
   rm -rf logs crash-reports
   rm -f server-console.log playit.log
-  find plugins -type f \( -name '*.log' -o -name '*.log.*' \) -delete 2>/dev/null || true
+  find plugins -type f \\( -name '*.log' -o -name '*.log.*' \\) -delete 2>/dev/null || true
+}
+
+write_authme_passphrase_file() {
+  if [ -z "${AUTHME_BACKUP_KEY:-}" ]; then
+    echo "::error::AUTHME_BACKUP_KEY is missing. AuthMe data cannot be securely preserved."
+    return 1
+  fi
+  if ! command -v gpg >/dev/null 2>&1; then
+    echo "::error::GPG is required to encrypt/decrypt the AuthMe backup."
+    return 1
+  fi
+  local passfile="$RUNNER_TEMP/nebula-authme-passphrase"
+  (umask 077; printf '%s' "$AUTHME_BACKUP_KEY" > "$passfile")
+  chmod 600 "$passfile"
+  printf '%s' "$passfile"
+}
+
+encrypt_authme_backup() {
+  local output="$1"
+  if [ ! -d "plugins/AuthMe" ] || [ ! -s "plugins/AuthMe/authme.db" ]; then
+    echo "::error::AuthMe's login database is missing; refusing to publish an incomplete snapshot."
+    return 1
+  fi
+  local passfile temp_archive
+  passfile="$(write_authme_passphrase_file)" || return 1
+  temp_archive="$RUNNER_TEMP/nebula-authme-plain.tar.gz"
+  rm -f "$temp_archive" "$output"
+  tar -czf "$temp_archive" plugins/AuthMe
+  gpg --batch --yes --quiet --pinentry-mode loopback \
+    --passphrase-file "$passfile" --symmetric --cipher-algo AES256 \
+    --output "$output" "$temp_archive"
+  rm -f "$passfile" "$temp_archive"
+  test -s "$output"
+  echo "AuthMe database and configuration encrypted for private persistence."
+}
+
+decrypt_authme_backup() {
+  local encrypted="$1" cached_dir="$2"
+  local passfile plain_archive archive_paths
+  if [ -s "$encrypted" ]; then
+    passfile="$(write_authme_passphrase_file)" || return 1
+    plain_archive="$RUNNER_TEMP/nebula-authme-restored.tar.gz"
+    archive_paths="$RUNNER_TEMP/nebula-authme-restored-paths.txt"
+    rm -f "$plain_archive" "$archive_paths"
+    if ! gpg --batch --yes --quiet --pinentry-mode loopback \
+        --passphrase-file "$passfile" --decrypt --output "$plain_archive" "$encrypted"; then
+      rm -f "$passfile" "$plain_archive"
+      echo "::error::AuthMe encrypted backup could not be decrypted. Refusing to start with a new empty password database."
+      return 1
+    fi
+    tar -tzf "$plain_archive" > "$archive_paths"
+    if ! grep -Eq '^plugins/AuthMe/' "$archive_paths" \
+       || grep -Eq '(^/|(^|/)\.\.(/|$))' "$archive_paths" \
+       || grep -Ev '^plugins/AuthMe(/|$)' "$archive_paths" | grep -q .; then
+      rm -f "$passfile" "$plain_archive" "$archive_paths"
+      echo "::error::The encrypted AuthMe archive contains unexpected paths. Refusing to restore it."
+      return 1
+    fi
+    rm -rf plugins/AuthMe plugins/authme
+    tar -xzf "$plain_archive" -C "$ROOT"
+    rm -f "$passfile" "$plain_archive" "$archive_paths"
+    if [ ! -s plugins/AuthMe/authme.db ]; then
+      echo "::error::The restored AuthMe database is missing. Refusing to start with empty registrations."
+      return 1
+    fi
+    echo "Restored encrypted AuthMe database and configuration."
+  elif [ -d "$cached_dir" ]; then
+    mkdir -p plugins
+    rm -rf plugins/AuthMe plugins/authme
+    cp -a "$cached_dir" plugins/AuthMe
+    if [ ! -s plugins/AuthMe/authme.db ]; then
+      echo "::error::Cached AuthMe data is incomplete. Refusing to start with an empty password database."
+      return 1
+    fi
+    echo "::warning::Restored AuthMe from the local cache; the repository snapshot had no encrypted AuthMe archive."
+  else
+    echo "::warning::No previous AuthMe database exists in the snapshot or cache. First-time registrations will be encrypted at the next clean shutdown."
+  fi
 }
 
 make_baseline() {
@@ -144,6 +220,14 @@ restore_snapshot() {
     exit 1
   fi
 
+  # Preserve AuthMe from a previous cache while replacing the public plugin snapshot.
+  local authme_cache_dir="$RESTORE_DIR/authme-cache"
+  rm -rf "$authme_cache_dir"
+  if [ -d plugins/AuthMe ]; then
+    mkdir -p "$authme_cache_dir"
+    cp -a plugins/AuthMe "$authme_cache_dir/AuthMe"
+  fi
+
   # Replace only worlds explicitly included in this verified snapshot.
   # Cached extra/custom worlds omitted from the manifest are left untouched.
   while IFS= read -r dir; do
@@ -153,6 +237,9 @@ restore_snapshot() {
   rm -f paper.jar ops.json usercache.json whitelist.json banned-players.json banned-ips.json
 
   tar -xzf "$ARCHIVE" -C "$ROOT"
+
+  # Restore AuthMe separately from its encrypted snapshot file.
+  decrypt_authme_backup "$snapshot_dir/authme-data.tar.gpg" "$authme_cache_dir/AuthMe"
 
   # Re-check the restored world list against the snapshot manifest.
   while IFS= read -r dir; do
@@ -260,13 +347,14 @@ backup_snapshot() {
   mkdir -p "$backup_repo/server-snapshot"
   cp "$part_dir"/state.tar.gz.part-* "$backup_repo/server-snapshot/"
   printf '%s\n' "${world_dirs_now[@]}" > "$backup_repo/server-snapshot/world-paths.txt"
+  encrypt_authme_backup "$backup_repo/server-snapshot/authme-data.tar.gpg"
   {
     printf 'created_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf 'run_id=%s\n' "$GITHUB_RUN_ID"
     printf 'archive_bytes=%s\n' "$archive_bytes"
     printf 'archive_sha256=%s\n' "$archive_sha"
     printf 'world_count=%s\n' "${#world_dirs_now[@]}"
-    printf 'authme_data=excluded\n'
+    printf 'authme_data=encrypted\n'
     printf 'ip_ban_list=excluded\n'
     printf 'logs_and_tunnel_output=excluded\n'
   } > "$backup_repo/server-snapshot/manifest.txt"
@@ -287,7 +375,8 @@ backup_snapshot() {
     done
     echo "Plugin data: $(find plugins -type f | wc -l | tr -d ' ') files"
     echo "UUID/inventory/location/stat data is included."
-    echo "AuthMe password/login database, IP-ban list, logs and tunnel output are excluded."
+    echo "AuthMe database/config: AES-256 encrypted in server-snapshot/authme-data.tar.gpg."
+    echo "IP-ban list, logs and tunnel output are excluded."
   } > "$REPORT_FILE"
 
   git -C "$backup_repo" init -b "$STATE_BRANCH"
