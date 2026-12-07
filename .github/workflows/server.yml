@@ -624,38 +624,38 @@ jobs:
         if: ${{ success() && steps.run-server.outputs.server_stopped == 'true' }}
         uses: actions/cache/save@v4
         with:
-              paper.jar
-              # Named Nebula worlds plus every world folder's chunk/entity/player data.
-              world/
-              world_nether/
-              world_the_end/
-              lobby/
-              survival_1/
-              survival_2/
-              bedwars_1/
-              bedwars_2/
-              pillars_1/
-              pillars_2/
-              duel_arena/
-              mob_hunt/
-              mob_hunt_practice/
-              **/level.dat
-              **/uid.dat
-              **/region/**
-              **/entities/**
-              **/poi/**
-              **/data/**
-              **/playerdata/**
-              **/stats/**
-              **/advancements/**
-              plugins/
-              ops.json
-              usercache.json
-              whitelist.json
-              banned-players.json
-              banned-ips.json
-            key: nebula-server-state-${{ github.run_id }}
-  
+          path: |
+            paper.jar
+            # Named Nebula worlds plus every world folder's chunk/entity/player data.
+            world/
+            world_nether/
+            world_the_end/
+            lobby/
+            survival_1/
+            survival_2/
+            bedwars_1/
+            bedwars_2/
+            pillars_1/
+            pillars_2/
+            duel_arena/
+            mob_hunt/
+            mob_hunt_practice/
+            **/level.dat
+            **/uid.dat
+            **/region/**
+            **/entities/**
+            **/poi/**
+            **/data/**
+            **/playerdata/**
+            **/stats/**
+            **/advancements/**
+            plugins/
+            ops.json
+            usercache.json
+            whitelist.json
+            banned-players.json
+            banned-ips.json
+          key: nebula-server-state-${{ github.run_id }}
 
       - name: Upload backup verification report
         if: ${{ always() }}
