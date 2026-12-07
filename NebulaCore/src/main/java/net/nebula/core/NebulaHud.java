@@ -315,7 +315,14 @@ public final class NebulaHud implements Listener {
         lines.add(labelColor + "RAM: " + accentColor + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
         lines.add(labelColor + "World: " + accentColor + worldName);
         lines.add(labelColor + "Playtime: " + accentColor + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
-        lines.add(animatedPurple("nebulanetwork", animationFrame));
+        String brandEntry = ChatColor.DARK_BLUE.toString();
+        Team brandLine = board.getTeam("n_brandline");
+        if (brandLine == null) brandLine = board.registerNewTeam("n_brandline");
+        List<String> brandParts = splitLegacyText(animatedPurple("nebulanetwork", animationFrame), 48);
+        brandLine.setPrefix(brandParts.get(0));
+        brandLine.setSuffix(brandParts.get(1));
+        if (!brandLine.hasEntry(brandEntry)) brandLine.addEntry(brandEntry);
+        lines.add(brandEntry);
         int score = lines.size();
         for (String line : lines) objective.getScore(line).setScore(score--);
         previousLines.put(id, lines);
