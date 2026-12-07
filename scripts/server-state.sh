@@ -77,7 +77,7 @@ restore_snapshot() {
   fi
 
   echo "Fetching the latest verified public snapshot from $STATE_BRANCH..."
-  git fetch --no-tags --depth=1 origin "refs/heads/$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH"
+  git fetch --no-tags --depth=1 origin "+refs/heads/$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH"
 
   rm -rf "$RESTORE_DIR"
   mkdir -p "$RESTORE_DIR"
