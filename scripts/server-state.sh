@@ -234,7 +234,8 @@ restore_snapshot() {
     [ -n "$dir" ] && rm -rf -- "$dir"
   done < "$snapshot_dir/world-paths.txt"
   rm -rf plugins
-  rm -f paper.jar ops.json usercache.json whitelist.json banned-players.json banned-ips.json
+  # Keep cached ops.json if an older snapshot omitted it; a valid new snapshot overwrites it.
+  rm -f paper.jar usercache.json whitelist.json banned-players.json banned-ips.json
 
   tar -xzf "$ARCHIVE" -C "$ROOT"
 
@@ -304,9 +305,24 @@ backup_snapshot() {
     exit 1
   fi
 
+  if [ ! -s ops.json ]; then
+    echo "::error::ops.json is missing after shutdown. Refusing to publish a snapshot that could remove operator access."
+    exit 1
+  fi
+  python3 - ops.json <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    operators = json.load(handle)
+if not isinstance(operators, list):
+    raise SystemExit("ops.json must contain a JSON array.")
+for operator in operators:
+    if not isinstance(operator, dict) or not operator.get("uuid") or not operator.get("name"):
+        raise SystemExit("ops.json contains an invalid operator record.")
+PY
+
   rm -f "$ARCHIVE"
-  local archive_paths=("${world_dirs_now[@]}" plugins)
-  for dir in paper.jar ops.json usercache.json whitelist.json banned-players.json; do
+  local archive_paths=("${world_dirs_now[@]}" plugins paper.jar ops.json)
+  for dir in usercache.json whitelist.json banned-players.json; do
     [ -e "$dir" ] && archive_paths+=("$dir")
   done
 
@@ -322,6 +338,10 @@ backup_snapshot() {
     -- "${archive_paths[@]}"
 
   tar -tzf "$ARCHIVE" > "$RUNNER_TEMP/nebula-archive-paths.txt"
+  if ! grep -Fxq "ops.json" "$RUNNER_TEMP/nebula-archive-paths.txt"; then
+    echo "::error::ops.json was not added to the snapshot archive. Snapshot rejected."
+    exit 1
+  fi
   if grep -Eiq '(^|/)(AuthMe|authme|VitaminMCP|vitaminmcp|banned-ips\.json|logs|crash-reports)(/|$)|(^|/)(server-console\.log|playit\.log)$' "$RUNNER_TEMP/nebula-archive-paths.txt"; then
     echo "::error::A private authentication, IP-ban, or log path entered the snapshot. Snapshot rejected."
     exit 1
