@@ -490,7 +490,9 @@ public final class NebulaGames implements Listener {
 
     private void preparePlayer(Player player) {
         player.setGameMode(GameMode.SURVIVAL);
-        player.setHealth(player.getMaxHealth());
+        if (player.getAttribute(Attribute.MAX_HEALTH) != null) player.getAttribute(Attribute.MAX_HEALTH).setBaseValue(20.0);
+        player.setHealth(20.0);
+        player.setAbsorptionAmount(0.0);
         player.setFoodLevel(20);
         player.setSaturation(20);
         player.setFireTicks(0);
@@ -1091,6 +1093,10 @@ public final class NebulaGames implements Listener {
         else if ("CPVP".equalsIgnoreCase(mode)) selected = customKits.getOrDefault(player.getUniqueId(), buildDefaultKitArray());
         else selected = loadCustomModeKit(player.getUniqueId(), mode);
         applyCustomKit(player, selected);
+        player.removePotionEffect(PotionEffectType.SPEED);
+        player.removePotionEffect(PotionEffectType.STRENGTH);
+        player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 6000, 0, false, true, true));
+        player.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 6000, 0, false, true, true));
     }
 
     private ItemStack[] defaultKitStorage() {
@@ -1239,6 +1245,9 @@ public final class NebulaGames implements Listener {
         player.teleport(destination);
         PlayerSnapshot snapshot = snapshots.remove(player.getUniqueId());
         if (snapshot != null) snapshot.restore(player);
+        if (player.getAttribute(Attribute.MAX_HEALTH) != null) player.getAttribute(Attribute.MAX_HEALTH).setBaseValue(20.0);
+        player.setHealth(20.0);
+        player.setAbsorptionAmount(0.0);
         bedWarsPlayers.remove(player.getUniqueId());
         DuelMatch duel = duelPlayers.remove(player.getUniqueId());
         player.setFireTicks(0);
@@ -1342,14 +1351,23 @@ public final class NebulaGames implements Listener {
         else if (title.equals(MACE_MENU)) editorMode = "MACE";
         else if (title.startsWith("Kit: ")) editorMode = title.substring(5).toUpperCase(Locale.ROOT);
         if (editorMode != null) {
-            if (isTopClick(event)) {
-                int slot = event.getRawSlot();
-                if (slot == 53) { event.setCancelled(true); player.closeInventory(); return; }
-                if (slot == 50) { event.setCancelled(true); openItemCatalogue(player, editorMode, 0); return; }
-                if (slot == 52) { event.setCancelled(true); beginCatalogueSearch(player, editorMode); return; }
-                if (slot == 51) { event.setCancelled(true); openKitEnchantments(player, editorMode); return; }
-                if (slot < 36 || (slot >= 45 && slot <= 49)) selectedKitSlots.put(player.getUniqueId(), slot < 36 ? slot : (slot == 49 ? 40 : 36 + slot - 45));
+            if (!isTopClick(event)) {
+                event.setCancelled(true);
+                return;
             }
+            int slot = event.getRawSlot();
+            if (slot == 53) { event.setCancelled(true); player.closeInventory(); return; }
+            if (slot == 50) { event.setCancelled(true); openItemCatalogue(player, editorMode, 0); return; }
+            if (slot == 52) { event.setCancelled(true); beginCatalogueSearch(player, editorMode); return; }
+            if (slot == 51) { event.setCancelled(true); openKitEnchantments(player, editorMode); return; }
+            if (event.getClick().isShiftClick() || event.getClick().isKeyboardClick()
+                    || event.getClick() == ClickType.DOUBLE_CLICK || event.getClick() == ClickType.MIDDLE
+                    || event.getClick() == ClickType.DROP || event.getClick() == ClickType.CONTROL_DROP
+                    || event.getClick() == ClickType.CREATIVE) {
+                event.setCancelled(true);
+                return;
+            }
+            if (slot < 36 || (slot >= 45 && slot <= 49)) selectedKitSlots.put(player.getUniqueId(), slot < 36 ? slot : (slot == 49 ? 40 : 36 + slot - 45));
             event.setCancelled(false);
         }
     }
