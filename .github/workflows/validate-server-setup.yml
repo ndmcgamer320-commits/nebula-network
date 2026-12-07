@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y jq unzip python3
+          sudo apt-get install -y jq unzip python3 gnupg
           python3 -m pip install --user PyYAML
 
           python3 - <<'PY'
