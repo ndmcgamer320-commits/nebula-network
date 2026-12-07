@@ -249,13 +249,22 @@ jobs:
               return
             fi
             local metadata relative_path
-            metadata=$(curl -fsSL --retry 3 "${job_url}/lastSuccessfulBuild/api/json?tree=artifacts%5BfileName%2CrelativePath%5D")
+            echo "Checking official Jenkins artifact feed: $job_url"
+            metadata=$(curl --fail-with-body -fsSL --retry 3 "${job_url}/lastSuccessfulBuild/api/json?tree=artifacts%5BfileName%2CrelativePath%5D") || {
+              echo "::error::Could not read the Jenkins artifact metadata from $job_url."
+              exit 1
+            }
             relative_path=$(echo "$metadata" | jq -r "$jq_filter")
             if [ -z "$relative_path" ] || [ "$relative_path" = "null" ]; then
               echo "::error::No matching JAR artifact was published by $job_url."
+              echo "$metadata" | jq -r '.artifacts[]?.fileName'
               exit 1
             fi
-            curl -fL --retry 3 "${job_url}/lastSuccessfulBuild/artifact/${relative_path}" -o "$output"
+            echo "Downloading $output from Jenkins artifact path: $relative_path"
+            curl --fail-with-body -fL --retry 3 "${job_url}/lastSuccessfulBuild/artifact/${relative_path}" -o "$output" || {
+              echo "::error::Jenkins listed $relative_path but its artifact URL could not be downloaded."
+              exit 1
+            }
             test -s "$output"
             echo "Installed official Jenkins artifact: $output"
           }
