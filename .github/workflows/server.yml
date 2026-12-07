@@ -275,7 +275,12 @@ jobs:
             echo "Downloading pinned official $expected_name $expected_version."
             curl --fail-with-body -sSL --retry 3 "$url" -o "$output"
             test -s "$output"
-            unzip -tq "$output" >/dev/null
+            if ! unzip -tq "$output" >/dev/null 2>&1; then
+              echo "::error::Downloaded $expected_name artifact is not a valid JAR archive."
+              file "$output" || true
+              head -c 160 "$output" | od -An -tx1 || true
+              exit 1
+            fi
             if ! unzip -p "$output" plugin.yml | grep -Eq "^name:[[:space:]]*${expected_name}[[:space:]]*$"; then
               echo "::error::Downloaded JAR is not the expected $expected_name plugin."
               exit 1
@@ -316,7 +321,7 @@ jobs:
           fi
 
           install_pinned_plugin \
-            "https://ci.citizensnpcs.co/view/Citizens/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar" \
+            "https://ci.citizensnpcs.co/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar" \
             plugins/Citizens-2.0.41.jar Citizens 2.0.41 ""
           rm -f plugins/LibsDisguises-26.11.10.jar plugins/LibsDisguises.jar
           install_pinned_plugin \
