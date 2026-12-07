@@ -256,15 +256,37 @@ jobs:
             local expected_name="$3"
             local expected_version="$4"
             local expected_sha256="$5"
+            local actual_sha256=""
             local valid=0
-            if [ -s "$output" ] && unzip -tq "$output" >/dev/null 2>&1; then
-              if unzip -p "$output" plugin.yml | grep -Eq "^name:[[:space:]]*${expected_name}[[:space:]]*$" \
-                && unzip -p "$output" plugin.yml | grep -Eq "^version:[[:space:]]*${expected_version}"; then
-                valid=1
-                if [ -n "$expected_sha256" ]; then
-                  actual_sha256=$(sha256sum "$output" | awk '{print $1}')
-                  [ "$actual_sha256" = "$expected_sha256" ] || valid=0
-                fi
+            validate_plugin_metadata() {
+              python3 - "$1" "$2" "$3" <<'PY'
+          import sys, zipfile
+          jar_path, expected_name, expected_version = sys.argv[1:]
+          try:
+              with zipfile.ZipFile(jar_path) as archive:
+                  corrupt_entry = archive.testzip()
+                  if corrupt_entry:
+                      raise ValueError(f"CRC failure in {corrupt_entry}")
+                  plugin_yml = archive.read("plugin.yml").decode("utf-8")
+          except Exception as exc:
+              raise SystemExit(f"Plugin archive validation failed: {exc}")
+          fields = {}
+          for line in plugin_yml.splitlines():
+              if ":" in line and not line.lstrip().startswith("#"):
+                  key, value = line.split(":", 1)
+                  if key.strip() in ("name", "version"):
+                      fields[key.strip()] = value.strip().strip("'\\\"")
+          if fields.get("name") != expected_name:
+              raise SystemExit(f"Expected plugin {expected_name}, found {fields.get('name')!r}")
+          if not fields.get("version", "").startswith(expected_version):
+              raise SystemExit(f"Expected version {expected_version}, found {fields.get('version')!r}")
+          PY
+            }
+            if [ -s "$output" ] && validate_plugin_metadata "$output" "$expected_name" "$expected_version"; then
+              valid=1
+              if [ -n "$expected_sha256" ]; then
+                actual_sha256=$(sha256sum "$output" | awk '{print $1}')
+                [ "$actual_sha256" = "$expected_sha256" ] || valid=0
               fi
             fi
             if [ "$valid" -eq 1 ]; then
@@ -275,27 +297,16 @@ jobs:
             echo "Downloading pinned official $expected_name $expected_version."
             curl --fail-with-body -sSL --retry 3 "$url" -o "$output"
             test -s "$output"
-            if ! unzip -tq "$output" >/dev/null 2>&1; then
-              echo "::error::Downloaded $expected_name artifact is not a valid JAR archive."
-              file "$output" || true
-              head -c 160 "$output" | od -An -tx1 || true
-              exit 1
-            fi
-            if ! unzip -p "$output" plugin.yml | grep -Eq "^name:[[:space:]]*${expected_name}[[:space:]]*$"; then
-              echo "::error::Downloaded JAR is not the expected $expected_name plugin."
-              exit 1
-            fi
-            if ! unzip -p "$output" plugin.yml | grep -Eq "^version:[[:space:]]*${expected_version}"; then
-              echo "::error::Downloaded $expected_name JAR has an unexpected version."
-              exit 1
-            fi
+            echo "Downloaded $expected_name size: $(wc -c < "$output") bytes."
             if [ -n "$expected_sha256" ]; then
               actual_sha256=$(sha256sum "$output" | awk '{print $1}')
               if [ "$actual_sha256" != "$expected_sha256" ]; then
-                echo "::error::SHA-256 verification failed for $expected_name."
+                echo "::error::SHA-256 mismatch for $expected_name: expected $expected_sha256, got $actual_sha256."
                 exit 1
               fi
+              echo "Publisher SHA-256 verified for $expected_name."
             fi
+            validate_plugin_metadata "$output" "$expected_name" "$expected_version"
             echo "Installed verified $expected_name $expected_version: $output"
           }
           # PacketEvents 2.14.0 Spigot release, pinned to its official Modrinth file.
@@ -423,7 +434,7 @@ jobs:
             if [ ! -s "$jar" ]; then
               echo "::error::Required plugin JAR is missing: $jar"
               missing=1
-            elif ! unzip -tq "$jar" >/dev/null 2>&1; then
+            elif ! jar tf "$jar" >/dev/null 2>&1; then
               echo "::error::Required plugin JAR is corrupt or is not a valid ZIP: $jar"
               missing=1
             else
