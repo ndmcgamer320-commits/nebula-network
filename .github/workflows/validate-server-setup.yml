@@ -125,7 +125,9 @@ jobs:
               raise SystemExit("Incomplete-snapshot lobby/rank preservation regression test is missing.")
           for item in ("contents: write", "scripts/server-state.sh restore",
                        "scripts/server-state.sh baseline", "scripts/server-state.sh backup",
-                       "server_stopped == 'true'", "banned-ips.json"):
+                       "server_stopped == 'true'", "banned-ips.json",
+                       "actions/cache/restore@v4", "actions/cache/save@v4",
+                       "NebulaCore enabled with AuthMe authentication"):
               if item not in workflow_path.read_text(encoding="utf-8"):
                   raise SystemExit(f"Persistent server workflow wiring is missing: {item}")
 
