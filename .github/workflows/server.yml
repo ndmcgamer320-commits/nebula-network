@@ -113,8 +113,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y jq unzip
           USER_AGENT="NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)"
+          if [ -s paper.jar ] && ! unzip -tq paper.jar >/dev/null 2>&1; then
+            echo "::warning::Cached Paper JAR is corrupt; downloading a fresh copy."
+            rm -f paper.jar
+          fi
           if [ -s paper.jar ]; then
-            echo "Reusing cached Paper 1.21.11 server JAR; no download needed."
+            echo "Reusing validated cached Paper 1.21.11 server JAR; no download needed."
           else
             BUILDS=$(curl -fsSL -H "User-Agent: $USER_AGENT" -H "Accept: application/json" https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds)
             PAPER_URL=$(echo "$BUILDS" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // "null"')
@@ -127,6 +131,7 @@ jobs:
             echo "Downloaded Paper 1.21.11 from the official PaperMC downloads service."
           fi
           test -s paper.jar
+          unzip -tq paper.jar >/dev/null
 
       - name: Compile NebulaCore
         run: |
@@ -151,13 +156,22 @@ jobs:
       - name: Install missing official compatibility plugins (cache after first install)
         run: |
           set -euo pipefail
+          reuse_valid_jar() {
+            local output="$1"
+            if [ -s "$output" ]; then
+              if unzip -tq "$output" >/dev/null 2>&1; then
+                echo "Reusing validated cached $output."
+                return 0
+              fi
+              echo "::warning::Cached JAR is corrupt: $output. It will be downloaded again."
+              rm -f "$output"
+            fi
+            return 1
+          }
           install_modrinth_plugin() {
             local project="$1"
             local output="$2"
-            if [ -s "$output" ]; then
-              echo "Reusing cached $output; no download needed."
-              return
-            fi
+            if reuse_valid_jar "$output"; then return 0; fi
             local versions version file_url
             versions=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%221.21.11%22%5D&loaders=%5B%22paper%22%5D")
             version=$(echo "$versions" | jq -c 'first(.[] | select(.version_type == "release"))')
@@ -172,19 +186,18 @@ jobs:
             fi
             curl -fL --retry 3 "$file_url" -o "$output"
             test -s "$output"
+            unzip -tq "$output" >/dev/null
             echo "Installed $project from its official Modrinth release."
           }
           install_geyser_official() {
             local project="$1"
             local output="$2"
-            if [ -s "$output" ]; then
-              echo "Reusing cached $output; no download needed."
-              return
-            fi
+            if reuse_valid_jar "$output"; then return 0; fi
             curl -fL --retry 3 \
               "https://download.geysermc.org/v2/projects/$project/versions/latest/builds/latest/downloads/spigot" \
               -o "$output"
             test -s "$output"
+            unzip -tq "$output" >/dev/null
             echo "Installed official GeyserMC plugin: $output"
           }
           mkdir -p plugins
@@ -218,10 +231,7 @@ jobs:
           install_modrinth_plugin_any_loader() {
             local project="$1"
             local output="$2"
-            if [ -s "$output" ]; then
-              echo "Reusing cached $output; no download needed."
-              return
-            fi
+            if reuse_valid_jar "$output"; then return 0; fi
             local versions version file_url
             versions=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%221.21.11%22%5D")
             version=$(echo "$versions" | jq -c 'first(.[] | select(.version_type == "release"))')
@@ -236,40 +246,62 @@ jobs:
             fi
             curl -fL --retry 3 "$file_url" -o "$output"
             test -s "$output"
+            unzip -tq "$output" >/dev/null
             echo "Installed $project Paper build from its official Modrinth release."
           }
           install_modrinth_plugin_any_loader authmereloaded plugins/AuthMe-6.0.1-Paper.jar
 
-          install_jenkins_artifact() {
-            local job_url="$1"
-            local jq_filter="$2"
-            local output="$3"
-            if [ -s "$output" ]; then
-              echo "Reusing cached $output; no download needed."
-              return
+          install_pinned_plugin() {
+            local url="$1"
+            local output="$2"
+            local expected_name="$3"
+            local expected_version="$4"
+            local expected_sha256="$5"
+            local valid=0
+            if [ -s "$output" ] && unzip -tq "$output" >/dev/null 2>&1; then
+              if unzip -p "$output" plugin.yml | grep -Eq "^name:[[:space:]]*${expected_name}[[:space:]]*$" \
+                && unzip -p "$output" plugin.yml | grep -Eq "^version:[[:space:]]*${expected_version}"; then
+                valid=1
+                if [ -n "$expected_sha256" ]; then
+                  actual_sha256=$(sha256sum "$output" | awk '{print $1}')
+                  [ "$actual_sha256" = "$expected_sha256" ] || valid=0
+                fi
+              fi
             fi
-            local metadata relative_path
-            echo "Checking official Jenkins artifact feed: $job_url"
-            metadata=$(curl --fail-with-body -fsSL --retry 3 "${job_url}/lastSuccessfulBuild/api/json?tree=artifacts%5BfileName%2CrelativePath%5D") || {
-              echo "::error::Could not read the Jenkins artifact metadata from $job_url."
-              exit 1
-            }
-            relative_path=$(echo "$metadata" | jq -r "$jq_filter")
-            if [ -z "$relative_path" ] || [ "$relative_path" = "null" ]; then
-              echo "::error::No matching JAR artifact was published by $job_url."
-              echo "$metadata" | jq -r '.artifacts[]?.fileName'
-              exit 1
+            if [ "$valid" -eq 1 ]; then
+              echo "Reusing verified $expected_name $expected_version: $output"
+              return 0
             fi
-            echo "Downloading $output from Jenkins artifact path: $relative_path"
-            curl --fail-with-body -fL --retry 3 "${job_url}/lastSuccessfulBuild/artifact/${relative_path}" -o "$output" || {
-              echo "::error::Jenkins listed $relative_path but its artifact URL could not be downloaded."
-              exit 1
-            }
+            rm -f "$output"
+            echo "Downloading pinned official $expected_name $expected_version."
+            curl --fail-with-body -sSL --retry 3 "$url" -o "$output"
             test -s "$output"
-            echo "Installed official Jenkins artifact: $output"
+            unzip -tq "$output" >/dev/null
+            if ! unzip -p "$output" plugin.yml | grep -Eq "^name:[[:space:]]*${expected_name}[[:space:]]*$"; then
+              echo "::error::Downloaded JAR is not the expected $expected_name plugin."
+              exit 1
+            fi
+            if ! unzip -p "$output" plugin.yml | grep -Eq "^version:[[:space:]]*${expected_version}"; then
+              echo "::error::Downloaded $expected_name JAR has an unexpected version."
+              exit 1
+            fi
+            if [ -n "$expected_sha256" ]; then
+              actual_sha256=$(sha256sum "$output" | awk '{print $1}')
+              if [ "$actual_sha256" != "$expected_sha256" ]; then
+                echo "::error::SHA-256 verification failed for $expected_name."
+                exit 1
+              fi
+            fi
+            echo "Installed verified $expected_name $expected_version: $output"
           }
-          install_jenkins_artifact "https://ci.citizensnpcs.co/job/Citizens2" 'first(.artifacts[] | select(.fileName | startswith("Citizens-2.0.41-b") and endswith(".jar")) | .relativePath)' plugins/Citizens-2.0.41.jar
-          install_jenkins_artifact "https://ci.lib.co.nz/job/LibsDisguises" 'first(.artifacts[] | select(.fileName == "LibsDisguises.jar") | .relativePath)' plugins/LibsDisguises.jar
+          install_pinned_plugin \
+            "https://ci.citizensnpcs.co/view/Citizens/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar" \
+            plugins/Citizens-2.0.41.jar Citizens 2.0.41 ""
+          rm -f plugins/LibsDisguises-26.11.10.jar plugins/LibsDisguises.jar
+          install_pinned_plugin \
+            "https://github.com/libraryaddict/LibsDisguises/releases/download/v11.0.18/LibsDisguises-11.0.18-Github.jar" \
+            plugins/LibsDisguises-11.0.18.jar LibsDisguises 11.0.18 \
+            "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103"
 
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
           rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
@@ -349,7 +381,7 @@ jobs:
           set -euo pipefail
           required_plugins=(
             "plugins/Citizens-2.0.41.jar"
-            "plugins/LibsDisguises-26.11.10.jar"
+            "plugins/LibsDisguises-11.0.18.jar"
             "plugins/packetevents-2.14.0.jar"
             "plugins/AuthMe-6.0.1-Paper.jar"
             "plugins/Multiverse-Core-5.8.2.jar"
@@ -376,8 +408,11 @@ jobs:
             if [ ! -s "$jar" ]; then
               echo "::error::Required plugin JAR is missing: $jar"
               missing=1
+            elif ! unzip -tq "$jar" >/dev/null 2>&1; then
+              echo "::error::Required plugin JAR is corrupt or is not a valid ZIP: $jar"
+              missing=1
             else
-              echo "Found cached plugin: $jar"
+              echo "Validated plugin JAR: $jar"
             fi
           done
           if [ "$missing" -ne 0 ]; then
