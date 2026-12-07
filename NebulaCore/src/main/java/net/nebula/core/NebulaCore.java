@@ -1408,4 +1408,16 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         }
         return false;
     }
+
+    @Override
+    public void onDisable() {
+        if (adminTools != null) adminTools.shutdown();
+        for (World world : Bukkit.getWorlds()) {
+            try { world.save(); }
+            catch (RuntimeException ex) {
+                getLogger().severe("Could not flush world " + world.getName() + " during shutdown: " + ex.getMessage());
+            }
+        }
+        getLogger().info("NebulaCore flushed arena edits and requested saves for all loaded worlds.");
+    }
 }
