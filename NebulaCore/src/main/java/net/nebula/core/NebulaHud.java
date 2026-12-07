@@ -499,30 +499,38 @@ public final class NebulaHud implements Listener {
         // Reuse Citizens' saved NPCs exactly where they were last stored.
         // Never destroy/recreate an existing NPC during startup or lobby updates:
         // doing so would move manually positioned NPCs back to default offsets.
-        Map<String, String> managedActions = Map.of(
-                "Nebula Survival", "SURVIVAL",
-                "Nebula Leaderboard", "LEADERBOARD",
-                "Nebula Settings", "SETTINGS",
-                "Nebula Network", "MENU"
+        // Accept both the new display names and legacy NPC names from earlier
+        // lobby versions. Reuse their saved IDs, skins and coordinates.
+        Map<String, String> managedActions = Map.ofEntries(
+                Map.entry("nebula survival", "SURVIVAL"),
+                Map.entry("survival", "SURVIVAL"),
+                Map.entry("nebula leaderboard", "LEADERBOARD"),
+                Map.entry("leaderboard", "LEADERBOARD"),
+                Map.entry("nebula settings", "SETTINGS"),
+                Map.entry("settings", "SETTINGS"),
+                Map.entry("nebula network", "MENU"),
+                Map.entry("nebula menu", "MENU"),
+                Map.entry("menu", "MENU")
         );
-        java.util.Set<String> found = new java.util.HashSet<>();
+        java.util.Set<String> foundActions = new java.util.HashSet<>();
         for (NPC existing : registry) {
-            String action = managedActions.get(existing.getName());
+            String key = existing.getName() == null ? "" : existing.getName().trim().toLowerCase(Locale.ROOT);
+            String action = managedActions.get(key);
             if (action != null) {
                 npcActions.put(existing.getId(), action);
-                found.add(existing.getName());
+                foundActions.add(action);
             }
         }
 
-        // Create only genuinely missing managed NPCs. Existing NPC positions,
-        // skins, traits and IDs remain untouched.
-        if (!found.contains("Nebula Survival"))
+        // Create only a role that is truly absent. Existing and legacy Citizens
+        // NPCs are never deleted, moved, renamed or duplicated.
+        if (!foundActions.contains("SURVIVAL"))
             createNpc("Nebula Survival", "Notch", lobby.clone().add(-6, 0, 4), "SURVIVAL");
-        if (!found.contains("Nebula Leaderboard"))
+        if (!foundActions.contains("LEADERBOARD"))
             createNpc("Nebula Leaderboard", "jeb_", lobby.clone().add(-2, 0, 4), "LEADERBOARD");
-        if (!found.contains("Nebula Settings"))
+        if (!foundActions.contains("SETTINGS"))
             createNpc("Nebula Settings", "Alex", lobby.clone().add(2, 0, 4), "SETTINGS");
-        if (!found.contains("Nebula Network"))
+        if (!foundActions.contains("MENU"))
             createNpc("Nebula Network", "Steve", lobby.clone().add(6, 0, 4), "MENU");
 
         refreshLeaderboardHologram();
