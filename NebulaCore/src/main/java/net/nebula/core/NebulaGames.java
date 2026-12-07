@@ -311,11 +311,66 @@ public final class NebulaGames implements Listener {
     }
 
     public void handleBedWarsCommand(Player player, String[] args) {
-        if (args.length > 0 && args[0].equalsIgnoreCase("leave")) {
-            leaveBedWarsQueue(player);
+        if (args.length > 0 && (args[0].equalsIgnoreCase("leave") || args[0].equalsIgnoreCase("cancel"))) {
+            leaveBedWarsQueue(player); return;
+        }
+        if (args.length > 0) {
+            if (!player.hasPermission("nebulacore.admin")) { player.sendMessage(PREFIX + ChatColor.RED + "Only admins can configure BedWars."); return; }
+            String action = args[0].toLowerCase(Locale.ROOT);
+            if (action.equals("map") && args.length >= 2) {
+                World world = Bukkit.getWorld(args[1]);
+                if (world == null) { player.sendMessage(PREFIX + ChatColor.RED + "That world is not loaded."); return; }
+                plugin.getConfig().set("bedwars.map", world.getName()); plugin.saveConfig();
+                player.sendMessage(PREFIX + ChatColor.GREEN + "BedWars map set to " + world.getName() + "."); return;
+            }
+            if ((action.equals("setspawn") || action.equals("setgen")) && args.length >= 2) {
+                String key = args[1].toLowerCase(Locale.ROOT);
+                List<String> allowed = action.equals("setspawn") ? List.of("red","blue") : List.of("iron","gold","diamond","emerald");
+                if (!allowed.contains(key)) { player.sendMessage(PREFIX + ChatColor.RED + "Invalid setup name."); return; }
+                saveBedWarsLocation((action.equals("setspawn") ? "spawns." : "generators.") + key, player.getLocation());
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Saved BedWars " + action + " " + key + "."); return;
+            }
+            if (action.equals("setbed") && args.length >= 2) {
+                String team = args[1].toLowerCase(Locale.ROOT);
+                if (!team.equals("red") && !team.equals("blue")) { player.sendMessage(PREFIX + ChatColor.RED + "Use red or blue."); return; }
+                Block target = player.getTargetBlockExact(6);
+                if (target == null || (target.getType() != Material.RED_BED && target.getType() != Material.BLUE_BED)) {
+                    player.sendMessage(PREFIX + ChatColor.RED + "Look at a placed bed block within 6 blocks."); return;
+                }
+                saveBedWarsLocation("beds." + team, target.getLocation());
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Saved " + team + " bed location."); return;
+            }
+            if (action.equals("interval") && args.length >= 2) {
+                try {
+                    int seconds = Integer.parseInt(args[1]);
+                    if (seconds < 1 || seconds > 120) throw new NumberFormatException();
+                    plugin.getConfig().set("bedwars.generator-interval-seconds", seconds); plugin.saveConfig();
+                    player.sendMessage(PREFIX + ChatColor.GREEN + "Generator interval set to " + seconds + " seconds (next match).");
+                } catch (NumberFormatException ex) { player.sendMessage(PREFIX + ChatColor.RED + "Use /bedwars interval 1-120."); }
+                return;
+            }
+            player.sendMessage(PREFIX + ChatColor.YELLOW + "Setup: /bedwars map <world>, setspawn <red|blue>, setbed <red|blue>, setgen <iron|gold|diamond|emerald>, interval <seconds>");
             return;
         }
         openBedWarsMenu(player);
+    }
+
+    private void saveBedWarsLocation(String path, Location location) {
+        String base = "bedwars." + path;
+        plugin.getConfig().set(base + ".world", location.getWorld().getName());
+        plugin.getConfig().set(base + ".x", location.getX()); plugin.getConfig().set(base + ".y", location.getY());
+        plugin.getConfig().set(base + ".z", location.getZ()); plugin.getConfig().set(base + ".yaw", location.getYaw());
+        plugin.getConfig().set(base + ".pitch", location.getPitch()); plugin.saveConfig();
+    }
+
+    private Location bedWarsLocation(String path, World fallbackWorld, Location fallback) {
+        String base = "bedwars." + path;
+        World world = Bukkit.getWorld(plugin.getConfig().getString(base + ".world", fallbackWorld.getName()));
+        if (world == null) world = fallbackWorld;
+        if (!plugin.getConfig().contains(base + ".x")) return fallback;
+        return new Location(world, plugin.getConfig().getDouble(base + ".x"), plugin.getConfig().getDouble(base + ".y"),
+                plugin.getConfig().getDouble(base + ".z"), (float) plugin.getConfig().getDouble(base + ".yaw"),
+                (float) plugin.getConfig().getDouble(base + ".pitch"));
     }
 
     public void handleDuelCommand(Player player, String[] args) {
@@ -396,7 +451,7 @@ public final class NebulaGames implements Listener {
     }
 
     private void startBedWars(List<Player> players, int teamSize) {
-        World world = Bukkit.getWorld("bedwars_void");
+        World world = Bukkit.getWorld(plugin.getConfig().getString("bedwars.map", "bedwars_void"));
         if (world == null) {
             for (Player player : players) player.sendMessage(PREFIX + "BedWars world is not loaded.");
             return;
@@ -418,7 +473,8 @@ public final class NebulaGames implements Listener {
             bedWarsPlayers.put(id, match);
             snapshots.put(id, PlayerSnapshot.capture(player));
             preparePlayer(player);
-            player.teleport(red ? new Location(world, -24.5, 100, 0.5) : new Location(world, 24.5, 100, 0.5));
+            Location fallbackSpawn = red ? new Location(world, -24.5, 100, 0.5) : new Location(world, 24.5, 100, 0.5);
+            player.teleport(bedWarsLocation("spawns." + (red ? "red" : "blue"), world, fallbackSpawn));
             giveBedWarsKit(player);
             player.sendMessage(PREFIX + ChatColor.GREEN + "BedWars started! Protect your bed and eliminate the other team.");
         }
@@ -453,15 +509,16 @@ public final class NebulaGames implements Listener {
     private void runGenerators() {
         BedWarsMatch match = activeBedWars;
         if (match == null || match.finished) return;
-        for (UUID id : match.all) {
-            Player player = Bukkit.getPlayer(id);
-            if (player != null && player.isOnline() && player.getWorld().equals(match.world)) {
-                player.getInventory().addItem(new ItemStack(Material.IRON_INGOT, 2));
-                if (random.nextInt(3) == 0) player.getInventory().addItem(new ItemStack(Material.GOLD_INGOT, 1));
-            }
-        }
-        Location center = new Location(match.world, 0.5, 100.2, 0.5);
-        match.world.dropItemNaturally(center, new ItemStack(Material.EMERALD));
+        dropBedWarsGenerator(match, "iron", Material.IRON_INGOT, 2);
+        if (random.nextInt(3) == 0) dropBedWarsGenerator(match, "gold", Material.GOLD_INGOT, 1);
+        if (random.nextInt(6) == 0) dropBedWarsGenerator(match, "diamond", Material.DIAMOND, 1);
+        if (random.nextInt(10) == 0) dropBedWarsGenerator(match, "emerald", Material.EMERALD, 1);
+    }
+
+    private void dropBedWarsGenerator(BedWarsMatch match, String type, Material material, int amount) {
+        Location fallback = new Location(match.world, 0.5, 100.2, 0.5);
+        Location location = bedWarsLocation("generators." + type, match.world, fallback);
+        if (location.getWorld().equals(match.world)) match.world.dropItemNaturally(location, new ItemStack(material, amount));
     }
 
     private void endBedWars(BedWarsMatch match, String winner) {
