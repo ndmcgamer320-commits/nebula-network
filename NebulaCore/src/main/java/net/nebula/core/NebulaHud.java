@@ -304,8 +304,8 @@ public final class NebulaHud implements Listener {
         lines.add(ChatColor.DARK_GRAY + "----------------");
         String rank = getRank(player);
         String rankEntry = ChatColor.BLACK.toString();
-        Team rankLine = board.getTeam("nebula_rankline");
-        if (rankLine == null) rankLine = board.registerNewTeam("nebula_rankline");
+        Team rankLine = board.getTeam("n_rankline");
+        if (rankLine == null) rankLine = board.registerNewTeam("n_rankline");
         List<String> rankParts = splitLegacyText(rankPrefix(rank).trim(), 48);
         rankLine.setPrefix(labelColor + "Rank: " + rankParts.get(0));
         rankLine.setSuffix(rankParts.get(1));
