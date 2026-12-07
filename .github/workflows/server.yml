@@ -226,7 +226,6 @@ jobs:
           install_modrinth_plugin grimac plugins/GrimAC.jar
           install_modrinth_plugin simple-voice-chat plugins/SimpleVoiceChat-Paper.jar
           install_modrinth_plugin worldedit plugins/WorldEdit.jar
-          install_modrinth_plugin packetevents plugins/packetevents-2.14.0.jar
 
           install_modrinth_plugin_any_loader() {
             local project="$1"
@@ -294,6 +293,28 @@ jobs:
             fi
             echo "Installed verified $expected_name $expected_version: $output"
           }
+          # Pin the official PacketEvents 2.14.0 Spigot release by immutable Modrinth version ID.
+          # Verify its publisher-provided SHA-512 before accepting the archive.
+          if ! reuse_valid_jar plugins/packetevents-2.14.0.jar; then
+            pe_meta=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" \
+              "https://api.modrinth.com/v2/version/m78nFxYg")
+            pe_url=$(echo "$pe_meta" | jq -r '.files[] | select(.filename == "packetevents-spigot-2.14.0.jar") | .url' | head -n 1)
+            pe_sha512=$(echo "$pe_meta" | jq -r '.files[] | select(.filename == "packetevents-spigot-2.14.0.jar") | .hashes.sha512' | head -n 1)
+            if [ -z "$pe_url" ] || [ -z "$pe_sha512" ] || [ "$pe_url" = "null" ] || [ "$pe_sha512" = "null" ]; then
+              echo "::error::Official PacketEvents 2.14.0 metadata did not contain its JAR URL and SHA-512."
+              exit 1
+            fi
+            curl -fL --retry 3 "$pe_url" -o plugins/packetevents-2.14.0.jar
+            test -s plugins/packetevents-2.14.0.jar
+            actual_pe_sha512=$(sha512sum plugins/packetevents-2.14.0.jar | awk '{print $1}')
+            if [ "$actual_pe_sha512" != "$pe_sha512" ]; then
+              echo "::error::PacketEvents 2.14.0 SHA-512 verification failed."
+              exit 1
+            fi
+            unzip -tq plugins/packetevents-2.14.0.jar >/dev/null
+            echo "Installed and SHA-512 verified official PacketEvents 2.14.0 Spigot release."
+          fi
+
           install_pinned_plugin \
             "https://ci.citizensnpcs.co/view/Citizens/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar" \
             plugins/Citizens-2.0.41.jar Citizens 2.0.41 ""
