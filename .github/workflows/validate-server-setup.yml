@@ -140,7 +140,17 @@ jobs:
                        "Snapshot does not contain the lobby", "persistent lobby world is missing"):
               if item not in state_source:
                   raise SystemExit(f"Server-state protection is missing: {item}")
+          for item in ("encrypt_authme_backup", "decrypt_authme_backup",
+                       "authme-data.tar.gpg", "AES256"):
+              if item not in state_source:
+                  raise SystemExit(f"Encrypted AuthMe persistence is missing: {item}")
+          if "rm -rf plugins/AuthMe plugins/authme" in state_source[:state_source.index("write_authme_passphrase_file()")]:
+              raise SystemExit("AuthMe data must never be deleted by server-state cleanup.")
           test_state_source = Path("scripts/test-server-state.sh").read_text(encoding="utf-8")
+          for item in ("AUTHME_BACKUP_KEY", "AuthMe plaintext files were committed",
+                       "password hash fixture", "authme-data.tar.gpg"):
+              if item not in test_state_source:
+                  raise SystemExit(f"Encrypted AuthMe regression test is missing: {item}")
           if "cached rank settings must survive" not in test_state_source:
               raise SystemExit("Incomplete-snapshot lobby/rank preservation regression test is missing.")
           for item in ("contents: write", "scripts/server-state.sh restore",
