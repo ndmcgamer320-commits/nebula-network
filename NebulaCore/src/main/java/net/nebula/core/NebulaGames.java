@@ -54,6 +54,7 @@ public final class NebulaGames implements Listener {
     private final Map<String, Deque<UUID>> customModeQueues = new LinkedHashMap<>();
     private final Map<String, Map<UUID, ItemStack[]>> customModeKits = new HashMap<>();
     private final Map<UUID, Integer> selectedKitSlots = new HashMap<>();
+    private final Map<UUID, String> catalogueSearchPrompts = new ConcurrentHashMap<>();
     private final Map<UUID, ItemStack[]> maceKits = new HashMap<>();
     private File maceKitFile;
     private YamlConfiguration maceKitConfig;
@@ -570,6 +571,7 @@ public final class NebulaGames implements Listener {
     private void addKitEditorControls(Inventory inv, String mode) {
         inv.setItem(50, named(Material.CHEST, ChatColor.AQUA + "Item Catalogue", "Choose any item without owning it"));
         inv.setItem(51, named(Material.ENCHANTING_TABLE, ChatColor.LIGHT_PURPLE + "Enchant Item", "Select an item slot first, then choose an enchantment"));
+        inv.setItem(52, named(Material.NAME_TAG, ChatColor.YELLOW + "Search Items", "Search the item catalogue by name"));
         inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Save & Close", "Your kit saves automatically when closed"));
     }
 
@@ -607,10 +609,16 @@ public final class NebulaGames implements Listener {
     }
 
     private void openItemCatalogue(Player player, String mode, int page) {
-        Inventory inv = Bukkit.createInventory(null, 54, CATALOGUE_PREFIX + mode + ":" + page);
+        openItemCatalogue(player, mode, page, "");
+    }
+
+    private void openItemCatalogue(Player player, String mode, int page, String query) {
+        String cleanQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        Inventory inv = Bukkit.createInventory(null, 54, CATALOGUE_PREFIX + mode + ":" + page + ":" + cleanQuery);
         List<Material> materials = Arrays.stream(Material.values())
                 .filter(Material::isItem)
                 .filter(m -> m != Material.AIR && m != Material.ENCHANTED_GOLDEN_APPLE)
+                .filter(m -> cleanQuery.isEmpty() || m.name().toLowerCase(Locale.ROOT).contains(cleanQuery))
                 .sorted(Comparator.comparing(Material::name))
                 .toList();
         int start = page * 45;
@@ -619,6 +627,7 @@ public final class NebulaGames implements Listener {
             inv.setItem(i, named(material, ChatColor.WHITE + material.name(), "Click to add to your " + mode + " kit"));
         }
         if (page > 0) inv.setItem(45, named(Material.ARROW, ChatColor.YELLOW + "Previous page"));
+        inv.setItem(48, named(Material.NAME_TAG, ChatColor.YELLOW + "Search Items", "Current search: " + (cleanQuery.isEmpty() ? "none" : cleanQuery)));
         inv.setItem(49, named(Material.BOOK, ChatColor.AQUA + "Back to Kit Editor"));
         if (start+45 < materials.size()) inv.setItem(53, named(Material.ARROW, ChatColor.YELLOW + "Next page"));
         player.openInventory(inv);
@@ -637,6 +646,36 @@ public final class NebulaGames implements Listener {
         player.openInventory(inv);
     }
 
+    private void beginCatalogueSearch(Player player, String mode) {
+        catalogueSearchPrompts.put(player.getUniqueId(), mode);
+        player.closeInventory();
+        player.sendMessage(PREFIX + ChatColor.YELLOW + "Type an item name to search the catalogue, or type cancel.");
+    }
+
+    @EventHandler
+    public void onCatalogueSearchChat(AsyncPlayerChatEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        String mode = catalogueSearchPrompts.remove(id);
+        if (mode == null) return;
+        event.setCancelled(true);
+        String query = event.getMessage().trim();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = Bukkit.getPlayer(id);
+            if (player == null || !player.isOnline()) return;
+            if (query.equalsIgnoreCase("cancel")) {
+                openKitEditorForMode(player, mode);
+                player.sendMessage(PREFIX + "Search cancelled.");
+                return;
+            }
+            if (query.isEmpty() || query.length() > 32) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Enter 1-32 characters.");
+                openItemCatalogue(player, mode, 0);
+                return;
+            }
+            openItemCatalogue(player, mode, 0, query);
+        });
+    }
+
     private void applyCatalogueItem(Player player, String mode, Material material) {
         ItemStack[] kit = getKitForMode(player, mode);
         int slot = -1;
@@ -645,7 +684,7 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + ChatColor.RED + "Your kit storage is full. Make an empty slot first.");
             openKitEditorForMode(player, mode); return;
         }
-        kit[slot] = new ItemStack(material);
+        kit[slot] = new ItemStack(material, material.getMaxStackSize());
         persistKitForMode(player, mode, kit);
         openKitEditorForMode(player, mode);
     }
@@ -1140,15 +1179,17 @@ public final class NebulaGames implements Listener {
         if (title.startsWith(CATALOGUE_PREFIX)) {
             event.setCancelled(true);
             if (!isTopClick(event)) return;
-            String[] parts = title.substring(CATALOGUE_PREFIX.length()).split(":");
-            if (parts.length != 2) return;
+            String[] parts = title.substring(CATALOGUE_PREFIX.length()).split(":", 3);
+            if (parts.length < 2) return;
             String mode = parts[0];
             int page;
             try { page = Integer.parseInt(parts[1]); } catch (NumberFormatException ex) { return; }
+            String query = parts.length == 3 ? parts[2] : "";
             int slot = event.getRawSlot();
             if (slot == 49) openKitEditorForMode(player, mode);
-            else if (slot == 45 && page > 0) openItemCatalogue(player, mode, page-1);
-            else if (slot == 53) openItemCatalogue(player, mode, page+1);
+            else if (slot == 48) beginCatalogueSearch(player, mode);
+            else if (slot == 45 && page > 0) openItemCatalogue(player, mode, page-1, query);
+            else if (slot == 53) openItemCatalogue(player, mode, page+1, query);
             else if (slot >= 0 && slot < 45 && event.getCurrentItem() != null) {
                 applyCatalogueItem(player, mode, event.getCurrentItem().getType());
             }
@@ -1176,6 +1217,7 @@ public final class NebulaGames implements Listener {
                 int slot = event.getRawSlot();
                 if (slot == 53) { event.setCancelled(true); player.closeInventory(); return; }
                 if (slot == 50) { event.setCancelled(true); openItemCatalogue(player, editorMode, 0); return; }
+                if (slot == 52) { event.setCancelled(true); beginCatalogueSearch(player, editorMode); return; }
                 if (slot == 51) { event.setCancelled(true); openKitEnchantments(player, editorMode); return; }
                 if (slot < 36 || (slot >= 45 && slot <= 49)) selectedKitSlots.put(player.getUniqueId(), slot < 36 ? slot : (slot == 49 ? 40 : 36 + slot - 45));
             }
