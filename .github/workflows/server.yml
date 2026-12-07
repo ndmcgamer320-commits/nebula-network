@@ -302,8 +302,9 @@ jobs:
           # This avoids ambiguous "primary file" selection from project-wide search.
           rm -f plugins/packetevents.jar
           install_pinned_plugin \
-            "https://cdn.modrinth.com/data/HYKaKraK/versions/m78nFxYg/packetevents-spigot-2.14.0.jar" \
-            plugins/packetevents.jar PacketEvents 2.14.0 ""
+            "https://github.com/retrooper/packetevents/releases/download/v2.14.0/packetevents-spigot-2.14.0.jar" \
+            plugins/packetevents.jar packetevents 2.14.0 \
+            "060087c58ec268eae7dd0eb1f17ac3bea1eaadda1693414141ff64e506091bd7"
 
           # Citizens build 4250 is the published 1.21.11 R7 build (version 2.0.43).
           # Use the official Jenkins "All" view artifact route.
