@@ -730,7 +730,7 @@ public final class MobHuntGame implements Listener {
     }
 
     private void clearWitchPotions(Player player) {
-        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
+        for (int slot = 0; slot < 36; slot++) {
             ItemStack item = player.getInventory().getItem(slot);
             if (item == null || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) continue;
             String name = ChatColor.stripColor(item.getItemMeta().getDisplayName());
@@ -758,7 +758,7 @@ public final class MobHuntGame implements Listener {
                 witchPotion(PotionEffectType.INSTANT_DAMAGE, 1, 0, "Harming")
         };
         int index = 0;
-        for (int slot = 1; slot < player.getInventory().getSize(); slot++) {
+        for (int slot = 1; slot < 36; slot++) {
             // Keep the ability/pearl/food slots intact in both live matches and practice.
             if (slot == 7 || slot == 8) continue;
             if (player.getInventory().getItem(slot) == null
@@ -1681,7 +1681,7 @@ public final class MobHuntGame implements Listener {
         if (active == null || active.ending || active.roundEnded) return;
         if (!(event.getPotion().getShooter() instanceof Player thrower)
                 || !active.aliveHiders.contains(thrower.getUniqueId())) return;
-        for (Entity affected : event.getAffectedEntities()) {
+        for (org.bukkit.entity.LivingEntity affected : event.getAffectedEntities()) {
             if (!(affected instanceof Player target) || !target.getUniqueId().equals(active.hunter)) {
                 event.setIntensity(affected, 0.0);
             }
