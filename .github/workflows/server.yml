@@ -205,6 +205,63 @@ jobs:
           # TickWarden monitors tick health and applies reversible performance safeguards.
           install_modrinth_plugin tickwarden plugins/TickWarden.jar
 
+          # Restore the core gameplay plugins from their publishers' official release feeds.
+          # These files are cached in the verified server snapshot after a clean shutdown.
+          install_modrinth_plugin multiverse-core plugins/Multiverse-Core-5.8.2.jar
+          install_modrinth_plugin multiverse-inventories plugins/Multiverse-Inventories-5.3.2.jar
+          install_modrinth_plugin voidworldgenerator plugins/VoidWorldGenerator-1.3.11.jar
+          install_modrinth_plugin grimac plugins/GrimAC.jar
+          install_modrinth_plugin simple-voice-chat plugins/SimpleVoiceChat-Paper.jar
+          install_modrinth_plugin worldedit plugins/WorldEdit.jar
+          install_modrinth_plugin packetevents plugins/packetevents-2.14.0.jar
+
+          install_modrinth_plugin_any_loader() {
+            local project="$1"
+            local output="$2"
+            if [ -s "$output" ]; then
+              echo "Reusing cached $output; no download needed."
+              return
+            fi
+            local versions version file_url
+            versions=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%221.21.11%22%5D")
+            version=$(echo "$versions" | jq -c 'first(.[] | select(.version_type == "release"))')
+            if [ -z "$version" ] || [ "$version" = "null" ]; then
+              echo "::error::No stable Minecraft 1.21.11 release was found for $project."
+              exit 1
+            fi
+            file_url=$(echo "$version" | jq -r '(.files | map(select(.filename | test("Paper"; "i"))) | .[0].url) // empty')
+            if [ -z "$file_url" ]; then
+              echo "::error::No Paper JAR was listed for $project."
+              exit 1
+            fi
+            curl -fL --retry 3 "$file_url" -o "$output"
+            test -s "$output"
+            echo "Installed $project Paper build from its official Modrinth release."
+          }
+          install_modrinth_plugin_any_loader authmereloaded plugins/AuthMe-6.0.1-Paper.jar
+
+          install_jenkins_artifact() {
+            local job_url="$1"
+            local jq_filter="$2"
+            local output="$3"
+            if [ -s "$output" ]; then
+              echo "Reusing cached $output; no download needed."
+              return
+            fi
+            local metadata relative_path
+            metadata=$(curl -fsSL --retry 3 "${job_url}/lastSuccessfulBuild/api/json?tree=artifacts%5BfileName%2CrelativePath%5D")
+            relative_path=$(echo "$metadata" | jq -r "$jq_filter")
+            if [ -z "$relative_path" ] || [ "$relative_path" = "null" ]; then
+              echo "::error::No matching JAR artifact was published by $job_url."
+              exit 1
+            fi
+            curl -fL --retry 3 "${job_url}/lastSuccessfulBuild/artifact/${relative_path}" -o "$output"
+            test -s "$output"
+            echo "Installed official Jenkins artifact: $output"
+          }
+          install_jenkins_artifact "https://ci.citizensnpcs.co/job/Citizens2" 'first(.artifacts[] | select(.fileName | startswith("Citizens-2.0.41-b") and endswith(".jar")) | .relativePath)' plugins/Citizens-2.0.41.jar
+          install_jenkins_artifact "https://ci.lib.co.nz/job/LibsDisguises" 'first(.artifacts[] | select(.fileName == "LibsDisguises.jar") | .relativePath)' plugins/LibsDisguises-26.11.10.jar
+
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
           rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
           # xMoney is the free economy provider and includes Vault compatibility.
@@ -315,13 +372,12 @@ jobs:
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "::error::At least one cached plugin is missing. Server startup stopped to avoid launching with an incomplete plugin set. No plugin downloads were attempted."
+            echo "::error::At least one required plugin is still missing after the official installation step. Server startup stopped safely."
             exit 1
           fi
           mkdir -p plugins/voicechat
           if [ ! -s plugins/voicechat/voicechat-server.properties ]; then
-            echo "::error::Cached Simple Voice Chat configuration is missing. Restore it before starting."
-            exit 1
+            echo "Simple Voice Chat will generate its default configuration on first startup."
           fi
 
       - name: Start Playit tunnel
