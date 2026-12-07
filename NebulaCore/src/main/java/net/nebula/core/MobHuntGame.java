@@ -78,8 +78,8 @@ import java.io.IOException;
 import java.util.stream.Collectors;
 
 /**
- * Non-damage hide-and-seek mode. Hiders are visually disguised as real mobs;
- * the hunter tags them by interacting at close range. No player damage is used.
+ * Combat hide-and-seek mode. Hiders are visually disguised as real mobs and
+ * fight the hunter with normal Minecraft damage plus mob-specific abilities.
  */
 public final class MobHuntGame implements Listener {
     private static final String WORLD_NAME = "mob_hunt";
