@@ -204,7 +204,7 @@ backup_snapshot() {
     echo "::error::No world containing level.dat was found after shutdown. Snapshot rejected."
     exit 1
   fi
-  if ! printf '%s\\n' "${world_dirs_now[@]}" | grep -Fxq "lobby"; then
+  if ! printf '%s\n' "${world_dirs_now[@]}" | grep -Fxq "lobby"; then
     echo "::error::The persistent lobby world is missing. Snapshot rejected; the previous good snapshot will be preserved."
     exit 1
   fi
