@@ -55,6 +55,8 @@ public final class NebulaGames implements Listener {
     private final Map<String, Map<UUID, ItemStack[]>> customModeKits = new HashMap<>();
     private final Map<UUID, Integer> selectedKitSlots = new HashMap<>();
     private final Map<UUID, String> catalogueSearchPrompts = new ConcurrentHashMap<>();
+    private final Map<UUID, ItemStack> catalogueQuantityPrompts = new ConcurrentHashMap<>();
+    private final Map<UUID, String> catalogueQuantityModes = new ConcurrentHashMap<>();
     private final Map<UUID, ItemStack[]> maceKits = new HashMap<>();
     private File maceKitFile;
     private YamlConfiguration maceKitConfig;
@@ -250,6 +252,7 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + ChatColor.GREEN + "Lucky Pillars match started. Use /pillars leave to return to the lobby.");
         }
         for (Player player : participants) player.sendMessage(PREFIX + ChatColor.AQUA + participants.size() + " players joined this match.");
+        match.lootTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> dropPillarsLoot(match), 120L, 120L);
     }
 
     private void leaveLuckyPillars(Player player) {
@@ -280,6 +283,7 @@ public final class NebulaGames implements Listener {
                 finishPlayer(participant, lobby);
             }
         }
+        if (match.lootTask != null) match.lootTask.cancel();
         if (activePillars == match) activePillars = null;
     }
 
@@ -655,12 +659,35 @@ public final class NebulaGames implements Listener {
     @EventHandler
     public void onCatalogueSearchChat(AsyncPlayerChatEvent event) {
         UUID id = event.getPlayer().getUniqueId();
+        ItemStack requestedItem = catalogueQuantityPrompts.remove(id);
+        String quantityMode = catalogueQuantityModes.remove(id);
         String mode = catalogueSearchPrompts.remove(id);
-        if (mode == null) return;
+        if (requestedItem == null && mode == null) return;
         event.setCancelled(true);
         String query = event.getMessage().trim();
         Bukkit.getScheduler().runTask(plugin, () -> {
             Player player = Bukkit.getPlayer(id);
+            if (requestedItem != null) {
+                if (player == null || !player.isOnline()) return;
+                if (query.equalsIgnoreCase("cancel")) { player.sendMessage(PREFIX + "Item selection cancelled."); return; }
+                int amount;
+                try { amount = Integer.parseInt(query); } catch (NumberFormatException ex) {
+                    player.sendMessage(PREFIX + ChatColor.RED + "Enter a whole number from 1 to 2304."); return;
+                }
+                if (amount < 1 || amount > 2304) { player.sendMessage(PREFIX + ChatColor.RED + "Choose 1-2304 items."); return; }
+                ItemStack[] kit = getKitForMode(player, quantityMode);
+                int remaining = amount;
+                for (int slot = 0; slot < 36 && remaining > 0; slot++) {
+                    if (kit[slot] != null && !kit[slot].getType().isAir()) continue;
+                    int stack = Math.min(remaining, requestedItem.getMaxStackSize());
+                    kit[slot] = new ItemStack(requestedItem.getType(), stack);
+                    remaining -= stack;
+                }
+                persistKitForMode(player, quantityMode, kit);
+                if (remaining > 0) player.sendMessage(PREFIX + ChatColor.RED + "Kit is full. Added " + (amount - remaining) + "; " + remaining + " could not fit.");
+                openKitEditorForMode(player, quantityMode);
+                return;
+            }
             if (player == null || !player.isOnline()) return;
             if (query.equalsIgnoreCase("cancel")) {
                 openKitEditorForMode(player, mode);
@@ -676,6 +703,24 @@ public final class NebulaGames implements Listener {
         });
     }
 
+    private void dropPillarsLoot(PillarsMatch match) {
+        if (match.finished || activePillars != match) return;
+        Material[] loot = {Material.IRON_INGOT, Material.GOLD_INGOT, Material.DIAMOND,
+                Material.EMERALD, Material.ENDER_PEARL, Material.SNOWBALL,
+                Material.COBWEB, Material.ARROW, Material.GOLDEN_APPLE,
+                Material.WIND_CHARGE, Material.TNT, Material.SHIELD};
+        for (UUID id : new ArrayList<>(match.alive)) {
+            Player player = Bukkit.getPlayer(id);
+            if (player == null || !player.isOnline() || !player.getWorld().equals(match.world)) continue;
+            Material material = loot[random.nextInt(loot.length)];
+            int amount = material.getMaxStackSize() == 1 ? 1 : 1 + random.nextInt(Math.min(8, material.getMaxStackSize()));
+            Map<Integer, ItemStack> leftover = player.getInventory().addItem(new ItemStack(material, amount));
+            leftover.values().forEach(item -> match.world.dropItemNaturally(player.getLocation(), item));
+            player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Lucky drop: " + ChatColor.WHITE + amount + "x " + material.name().toLowerCase(Locale.ROOT));
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.7f, 1.3f);
+        }
+    }
+
     private void applyCatalogueItem(Player player, String mode, Material material) {
         ItemStack[] kit = getKitForMode(player, mode);
         int slot = -1;
@@ -684,9 +729,10 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + ChatColor.RED + "Your kit storage is full. Make an empty slot first.");
             openKitEditorForMode(player, mode); return;
         }
-        kit[slot] = new ItemStack(material, material.getMaxStackSize());
-        persistKitForMode(player, mode, kit);
-        openKitEditorForMode(player, mode);
+        catalogueQuantityPrompts.put(player.getUniqueId(), new ItemStack(material));
+        catalogueQuantityModes.put(player.getUniqueId(), mode);
+        player.closeInventory();
+        player.sendMessage(PREFIX + ChatColor.YELLOW + "How many " + material.name().toLowerCase(Locale.ROOT) + "? Enter 1-2304 in chat (or cancel).");
     }
 
     private void applyKitEnchantment(Player player, String mode, org.bukkit.enchantments.Enchantment enchantment) {
@@ -1654,6 +1700,7 @@ public final class NebulaGames implements Listener {
         final Set<UUID> all = new LinkedHashSet<>();
         final Set<UUID> alive = new LinkedHashSet<>();
         boolean finished = false;
+        BukkitTask lootTask;
         PillarsMatch(World world) { this.world = world; }
     }
 
