@@ -23,6 +23,8 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 public final class NebulaAdminTools implements Listener {
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
@@ -53,6 +55,10 @@ public final class NebulaAdminTools implements Listener {
     private final NamespacedKey rankChangePlayerKey;
     private final Map<UUID, String> rankPrompts = new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<UUID> arenaEditors = new HashSet<>();
+    private final Map<UUID, World> arenaEditWorlds = new HashMap<>();
+    private final Map<UUID, GameMode> arenaPreviousModes = new HashMap<>();
+    private final Map<UUID, Boolean> arenaPreviousFlight = new HashMap<>();
+    private final Map<UUID, BukkitTask> arenaSaveTasks = new HashMap<>();
     private final Set<UUID> lobbyFlyGranted = new HashSet<>();
 
     public NebulaAdminTools(JavaPlugin plugin) {
@@ -138,23 +144,41 @@ public final class NebulaAdminTools implements Listener {
                 if (args.length == 0 || !args[0].equalsIgnoreCase("edit")) {
                     player.sendMessage(PREFIX + "Usage: /arena edit [world|off]");
                 } else if (args.length > 1 && args[1].equalsIgnoreCase("off")) {
-                    arenaEditors.remove(player.getUniqueId());
-                    player.setAllowFlight(false);
-                    player.setFlying(false);
-                    player.setGameMode(GameMode.ADVENTURE);
-                    player.sendMessage(PREFIX + "Arena edit mode disabled.");
+                    UUID id = player.getUniqueId();
+                    saveArenaEdit(id);
+                    arenaEditors.remove(id);
+                    GameMode previousMode = arenaPreviousModes.remove(id);
+                    Boolean previousFlight = arenaPreviousFlight.remove(id);
+                    if (player.isFlying()) player.setFlying(false);
+                    player.setAllowFlight(Boolean.TRUE.equals(previousFlight));
+                    player.setGameMode(previousMode == null ? GameMode.ADVENTURE : previousMode);
+                    player.sendMessage(PREFIX + ChatColor.GREEN + "Arena changes flushed to disk. Edit mode disabled.");
                 } else {
                     World target = args.length > 1 ? Bukkit.getWorld(args[1]) : player.getWorld();
                     if (target == null) player.sendMessage(PREFIX + "World not found. Use /adminworlds to view loaded worlds.");
                     else {
                         Location spawn = target.getSpawnLocation().clone().add(0.5, 1, 0.5);
+                        UUID id = player.getUniqueId();
+                        saveArenaEdit(id);
+                        arenaPreviousModes.put(id, player.getGameMode());
+                        arenaPreviousFlight.put(id, player.getAllowFlight());
                         player.teleport(spawn);
                         player.setGameMode(GameMode.CREATIVE);
                         player.setAllowFlight(true);
                         player.setFlying(true);
-                        arenaEditors.add(player.getUniqueId());
+                        arenaEditors.add(id);
+                        arenaEditWorlds.put(id, target);
+                        BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+                            if (!player.isOnline() || !arenaEditors.contains(id)) {
+                                saveArenaEdit(id);
+                                return;
+                            }
+                            World editing = arenaEditWorlds.get(id);
+                            if (editing != null) editing.save();
+                        }, 200L, 200L);
+                        arenaSaveTasks.put(id, task);
                         player.sendMessage(PREFIX + ChatColor.GREEN + "Edit mode enabled in " + target.getName()
-                                + ". Changes are saved to that world. Use /arena edit off when finished.");
+                                + ". Arena chunks auto-save every 10 seconds. Use /arena edit off to flush and exit.");
                     }
                 }
                 return true;
@@ -706,10 +730,36 @@ public final class NebulaAdminTools implements Listener {
                 lobbyFlyGranted.add(player.getUniqueId());
                 player.sendMessage(PREFIX + ChatColor.AQUA + "Lobby flight enabled.");
             }
-        } else if (lobbyFlyGranted.remove(player.getUniqueId()) || arenaEditors.remove(player.getUniqueId())) {
+        } else if (lobbyFlyGranted.remove(player.getUniqueId())) {
             player.setFlying(false);
             player.setAllowFlight(false);
         }
+    }
+
+    private void saveArenaEdit(UUID id) {
+        BukkitTask task = arenaSaveTasks.remove(id);
+        if (task != null) task.cancel();
+        World world = arenaEditWorlds.remove(id);
+        if (world != null) {
+            try {
+                world.save();
+                plugin.getLogger().info("Flushed arena edits for world " + world.getName() + " (editor " + id + ").");
+            } catch (RuntimeException ex) {
+                plugin.getLogger().severe("Could not save arena edits for " + world.getName() + ": " + ex.getMessage());
+            }
+        }
+    }
+
+    @EventHandler
+    public void onArenaEditorQuit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        if (arenaEditors.remove(id)) saveArenaEdit(id);
+        arenaPreviousModes.remove(id);
+        arenaPreviousFlight.remove(id);
+    }
+
+    public void shutdown() {
+        for (UUID id : new ArrayList<>(arenaEditWorlds.keySet())) saveArenaEdit(id);
     }
 
     private void ensureDefaultRankDefinitions() {
