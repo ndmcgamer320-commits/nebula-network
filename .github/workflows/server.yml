@@ -68,8 +68,6 @@ jobs:
             usercache.json
             whitelist.json
             banned-players.json
-            # Keep this entry to match the cache path signature from the last known-good server run.
-            # server-state.sh removes the IP-ban file before any new cache/snapshot is saved.
             banned-ips.json
           key: nebula-server-state-${{ github.run_id }}
           restore-keys: |
