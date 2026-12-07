@@ -35,6 +35,8 @@ public final class NebulaGames implements Listener {
     private static final String DUEL_MENU = ChatColor.DARK_PURPLE + "Duels";
     private static final String EDIT_MENU = ChatColor.DARK_PURPLE + "CPvP Kit Editor";
     private static final String MACE_MENU = ChatColor.GOLD + "Mace Kit Editor";
+    private static final String CATALOGUE_PREFIX = ChatColor.DARK_PURPLE + "Nebula Catalogue:";
+    private static final String ENCHANT_PREFIX = ChatColor.DARK_PURPLE + "Kit Enchants:";
     private static final String SHOP_MENU = ChatColor.GOLD + "BedWars Item Shop";
     private static final String PILLARS_MENU = ChatColor.DARK_PURPLE + "Lucky Pillars Queue";
     private static final String PREFIX = ChatColor.DARK_PURPLE + "" + ChatColor.BOLD + "NEBULA " + ChatColor.LIGHT_PURPLE + "» " + ChatColor.GRAY;
@@ -51,6 +53,7 @@ public final class NebulaGames implements Listener {
     private final Deque<UUID> maceQueue = new ArrayDeque<>();
     private final Map<String, Deque<UUID>> customModeQueues = new LinkedHashMap<>();
     private final Map<String, Map<UUID, ItemStack[]>> customModeKits = new HashMap<>();
+    private final Map<UUID, Integer> selectedKitSlots = new HashMap<>();
     private final Map<UUID, ItemStack[]> maceKits = new HashMap<>();
     private File maceKitFile;
     private YamlConfiguration maceKitConfig;
@@ -564,6 +567,108 @@ public final class NebulaGames implements Listener {
         return true;
     }
 
+    private void addKitEditorControls(Inventory inv, String mode) {
+        inv.setItem(50, named(Material.CHEST, ChatColor.AQUA + "Item Catalogue", "Choose any item without owning it"));
+        inv.setItem(51, named(Material.ENCHANTING_TABLE, ChatColor.LIGHT_PURPLE + "Enchant Item", "Select an item slot first, then choose an enchantment"));
+        inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Save & Close", "Your kit saves automatically when closed"));
+    }
+
+    private String editorTitle(String mode) {
+        if ("CPVP".equalsIgnoreCase(mode)) return EDIT_MENU;
+        if ("MACE".equalsIgnoreCase(mode)) return MACE_MENU;
+        return "Kit: " + mode.toUpperCase(Locale.ROOT);
+    }
+
+    private void openKitEditorForMode(Player player, String mode) {
+        if ("CPVP".equalsIgnoreCase(mode)) openKitEditor(player);
+        else if ("MACE".equalsIgnoreCase(mode)) openMaceKitEditor(player);
+        else openCustomKitEditor(player, mode);
+    }
+
+    private ItemStack[] getKitForMode(Player player, String mode) {
+        if ("CPVP".equalsIgnoreCase(mode)) return customKits.getOrDefault(player.getUniqueId(), buildDefaultKitArray());
+        if ("MACE".equalsIgnoreCase(mode)) return maceKits.getOrDefault(player.getUniqueId(), defaultMaceKit());
+        return loadCustomModeKit(player.getUniqueId(), mode);
+    }
+
+    private Inventory kitArrayInventory(ItemStack[] kit) {
+        Inventory inv = Bukkit.createInventory(null, 54, "Nebula Kit Save");
+        for (int i=0;i<36;i++) inv.setItem(i, cloneItem(kit[i]));
+        for (int i=0;i<4;i++) inv.setItem(45+i, cloneItem(kit[36+i]));
+        inv.setItem(49, cloneItem(kit[40]));
+        return inv;
+    }
+
+    private void persistKitForMode(Player player, String mode, ItemStack[] kit) {
+        Inventory snapshot = kitArrayInventory(kit);
+        if ("CPVP".equalsIgnoreCase(mode)) saveKit(player, snapshot);
+        else if ("MACE".equalsIgnoreCase(mode)) saveMaceKit(player, snapshot);
+        else saveCustomModeKit(player, snapshot, mode.toUpperCase(Locale.ROOT));
+    }
+
+    private void openItemCatalogue(Player player, String mode, int page) {
+        Inventory inv = Bukkit.createInventory(null, 54, CATALOGUE_PREFIX + mode + ":" + page);
+        List<Material> materials = Arrays.stream(Material.values())
+                .filter(Material::isItem)
+                .filter(m -> m != Material.AIR && m != Material.ENCHANTED_GOLDEN_APPLE)
+                .sorted(Comparator.comparing(Material::name))
+                .toList();
+        int start = page * 45;
+        for (int i=0;i<45 && start+i<materials.size();i++) {
+            Material material = materials.get(start+i);
+            inv.setItem(i, named(material, ChatColor.WHITE + material.name(), "Click to add to your " + mode + " kit"));
+        }
+        if (page > 0) inv.setItem(45, named(Material.ARROW, ChatColor.YELLOW + "Previous page"));
+        inv.setItem(49, named(Material.BOOK, ChatColor.AQUA + "Back to Kit Editor"));
+        if (start+45 < materials.size()) inv.setItem(53, named(Material.ARROW, ChatColor.YELLOW + "Next page"));
+        player.openInventory(inv);
+    }
+
+    private void openKitEnchantments(Player player, String mode) {
+        Inventory inv = Bukkit.createInventory(null, 54, ENCHANT_PREFIX + mode);
+        int slot = 0;
+        for (org.bukkit.enchantments.Enchantment enchantment : Registry.ENCHANTMENT) {
+            if (slot >= 45) break;
+            ItemStack display = named(Material.ENCHANTED_BOOK, ChatColor.LIGHT_PURPLE + enchantment.getKey().getKey(),
+                    "Maximum level: " + enchantment.getMaxLevel(), "Click to apply to the selected kit slot");
+            inv.setItem(slot++, display);
+        }
+        inv.setItem(49, named(Material.BOOK, ChatColor.AQUA + "Back to Kit Editor"));
+        player.openInventory(inv);
+    }
+
+    private void applyCatalogueItem(Player player, String mode, Material material) {
+        ItemStack[] kit = getKitForMode(player, mode);
+        int slot = -1;
+        for (int i=0;i<36;i++) if (kit[i] == null || kit[i].getType().isAir()) { slot=i; break; }
+        if (slot < 0) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Your kit storage is full. Make an empty slot first.");
+            openKitEditorForMode(player, mode); return;
+        }
+        kit[slot] = new ItemStack(material);
+        persistKitForMode(player, mode, kit);
+        openKitEditorForMode(player, mode);
+    }
+
+    private void applyKitEnchantment(Player player, String mode, org.bukkit.enchantments.Enchantment enchantment) {
+        Integer slot = selectedKitSlots.get(player.getUniqueId());
+        if (slot == null || slot < 0 || slot >= 41) {
+            player.sendMessage(PREFIX + ChatColor.RED + "Click an item slot in your kit first, then choose an enchantment.");
+            openKitEditorForMode(player, mode); return;
+        }
+        ItemStack[] kit = getKitForMode(player, mode);
+        ItemStack item = kit[slot];
+        if (item == null || item.getType().isAir()) {
+            player.sendMessage(PREFIX + ChatColor.RED + "That kit slot is empty. Add an item first.");
+            openKitEditorForMode(player, mode); return;
+        }
+        item.addUnsafeEnchantment(enchantment, enchantment.getMaxLevel());
+        kit[slot] = item;
+        persistKitForMode(player, mode, kit);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "Applied " + enchantment.getKey().getKey() + " " + enchantment.getMaxLevel() + ".");
+        openKitEditorForMode(player, mode);
+    }
+
     private void openCustomKitEditor(Player player, String rawMode) {
         String mode = rawMode.toUpperCase(Locale.ROOT);
         if (customKitConfig == null || !customKitConfig.contains("modes." + mode + ".icon")) {
@@ -574,7 +679,7 @@ public final class NebulaGames implements Listener {
         for (int i=0;i<36;i++) inv.setItem(i, cloneItem(kit[i]));
         for (int i=0;i<4;i++) inv.setItem(45+i, cloneItem(kit[36+i]));
         inv.setItem(49, cloneItem(kit[40]));
-        inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Save & Close"));
+        addKitEditorControls(inv, mode);
         player.openInventory(inv);
     }
 
@@ -668,7 +773,7 @@ public final class NebulaGames implements Listener {
         for (int i=0;i<36;i++) inv.setItem(i, cloneItem(kit[i]));
         for (int i=0;i<4;i++) inv.setItem(45+i, cloneItem(kit[36+i]));
         inv.setItem(49, cloneItem(kit[40]));
-        inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Close to save"));
+        addKitEditorControls(inv, "MACE");
         player.openInventory(inv);
     }
 
@@ -865,7 +970,7 @@ public final class NebulaGames implements Listener {
         for (int i = 0; i < 36; i++) inv.setItem(i, cloneItem(kit[i]));
         for (int i = 0; i < 4; i++) inv.setItem(45 + i, cloneItem(kit[36 + i]));
         inv.setItem(49, cloneItem(kit[40]));
-        inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Close to save", "Close this screen to save your kit"));
+        addKitEditorControls(inv, "CPVP");
         player.openInventory(inv);
     }
 
@@ -1032,16 +1137,47 @@ public final class NebulaGames implements Listener {
             }
             return;
         }
-        if (title.startsWith("Kit: ")) {
-            if (isTopClick(event) && event.getRawSlot() == 53) { event.setCancelled(true); player.closeInventory(); return; }
-            event.setCancelled(false);
+        if (title.startsWith(CATALOGUE_PREFIX)) {
+            event.setCancelled(true);
+            if (!isTopClick(event)) return;
+            String[] parts = title.substring(CATALOGUE_PREFIX.length()).split(":");
+            if (parts.length != 2) return;
+            String mode = parts[0];
+            int page;
+            try { page = Integer.parseInt(parts[1]); } catch (NumberFormatException ex) { return; }
+            int slot = event.getRawSlot();
+            if (slot == 49) openKitEditorForMode(player, mode);
+            else if (slot == 45 && page > 0) openItemCatalogue(player, mode, page-1);
+            else if (slot == 53) openItemCatalogue(player, mode, page+1);
+            else if (slot >= 0 && slot < 45 && event.getCurrentItem() != null) {
+                applyCatalogueItem(player, mode, event.getCurrentItem().getType());
+            }
             return;
         }
-        if (title.equals(EDIT_MENU) || title.equals(MACE_MENU)) {
-            if (isTopClick(event) && event.getRawSlot() == 53) {
-                event.setCancelled(true);
-                player.closeInventory();
-                return;
+        if (title.startsWith(ENCHANT_PREFIX)) {
+            event.setCancelled(true);
+            if (!isTopClick(event)) return;
+            String mode = title.substring(ENCHANT_PREFIX.length());
+            int slot = event.getRawSlot();
+            if (slot == 49) openKitEditorForMode(player, mode);
+            else if (slot >= 0 && slot < 45 && event.getCurrentItem() != null) {
+                String key = ChatColor.stripColor(event.getCurrentItem().getItemMeta().getDisplayName());
+                org.bukkit.enchantments.Enchantment enchantment = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(key));
+                if (enchantment != null) applyKitEnchantment(player, mode, enchantment);
+            }
+            return;
+        }
+        String editorMode = null;
+        if (title.equals(EDIT_MENU)) editorMode = "CPVP";
+        else if (title.equals(MACE_MENU)) editorMode = "MACE";
+        else if (title.startsWith("Kit: ")) editorMode = title.substring(5).toUpperCase(Locale.ROOT);
+        if (editorMode != null) {
+            if (isTopClick(event)) {
+                int slot = event.getRawSlot();
+                if (slot == 53) { event.setCancelled(true); player.closeInventory(); return; }
+                if (slot == 50) { event.setCancelled(true); openItemCatalogue(player, editorMode, 0); return; }
+                if (slot == 51) { event.setCancelled(true); openKitEnchantments(player, editorMode); return; }
+                if (slot < 36 || (slot >= 45 && slot <= 49)) selectedKitSlots.put(player.getUniqueId(), slot < 36 ? slot : (slot == 49 ? 40 : 36 + slot - 45));
             }
             event.setCancelled(false);
         }
