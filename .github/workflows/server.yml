@@ -260,7 +260,7 @@ jobs:
             echo "Installed official Jenkins artifact: $output"
           }
           install_jenkins_artifact "https://ci.citizensnpcs.co/job/Citizens2" 'first(.artifacts[] | select(.fileName | startswith("Citizens-2.0.41-b") and endswith(".jar")) | .relativePath)' plugins/Citizens-2.0.41.jar
-          install_jenkins_artifact "https://ci.lib.co.nz/job/LibsDisguises" 'first(.artifacts[] | select(.fileName == "LibsDisguises.jar") | .relativePath)' plugins/LibsDisguises-26.11.10.jar
+          install_jenkins_artifact "https://ci.lib.co.nz/job/LibsDisguises" 'first(.artifacts[] | select(.fileName == "LibsDisguises.jar") | .relativePath)' plugins/LibsDisguises.jar
 
           # xMoney includes the Vault API, so remove only the standalone Vault bridge jars.
           rm -f plugins/Vault.jar plugins/VaultUnlocked.jar
@@ -335,7 +335,7 @@ jobs:
             exit 1
           }
 
-      - name: Verify cached plugins are present (no automatic downloads)
+      - name: Verify all required plugin JARs are present
         run: |
           set -euo pipefail
           required_plugins=(
