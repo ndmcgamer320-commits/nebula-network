@@ -110,6 +110,30 @@ public final class ArenaBuilder {
         world.getWorldBorder().setWarningDistance(4);
     }
 
+    /** Verify the complete duel floor and ensure no leftover non-player entities remain. */
+    public static boolean verifyDuel(World world) {
+        if (world == null) return false;
+        for (int x = -31; x <= 30; x++) {
+            for (int z = -31; z <= 30; z++) {
+                if (world.getBlockAt(x, 69, z).getType() != Material.BEDROCK) return false;
+                for (int y = 70; y <= 99; y++) {
+                    if (world.getBlockAt(x, y, z).getType() != Material.STONE) return false;
+                }
+                for (int y = 100; y <= 109; y++) {
+                    if (world.getBlockAt(x, y, z).getType() != Material.GRASS_BLOCK) return false;
+                }
+            }
+        }
+        for (org.bukkit.entity.Entity entity : world.getEntities()) {
+            if (entity instanceof org.bukkit.entity.Player) continue;
+            Location location = entity.getLocation();
+            if (location.getX() >= -31 && location.getX() < 31
+                    && location.getY() >= 60 && location.getY() <= 120
+                    && location.getZ() >= -31 && location.getZ() < 31) return false;
+        }
+        return true;
+    }
+
     /** Eight bedrock-only Lucky Pillars start platforms over a void. */
     public static void buildLuckyPillars(World world) {
         if (world == null) return;
