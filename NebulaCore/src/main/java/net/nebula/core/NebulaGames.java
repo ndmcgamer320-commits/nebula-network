@@ -535,7 +535,7 @@ public final class NebulaGames implements Listener {
         DuelMatch match = new DuelMatch(world, id, null, null);
         duelPlayers.put(id, match);
         snapshots.put(id, PlayerSnapshot.capture(player));
-        prepareDuelPlayer(player, new Location(world, -14.5, 101, 0.5));
+        prepareDuelPlayer(player, new Location(world, -14.5, 110, 0.5));
 
         Zombie bot = (Zombie) world.spawnEntity(
                 safeDuelSpawn(world, new Location(world, 14.5, 110, 0.5)), EntityType.ZOMBIE);
