@@ -1390,9 +1390,26 @@ public final class NebulaGames implements Listener {
     public void onKitEditorClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
         String title = event.getView().getTitle();
-        if (title.equals(EDIT_MENU)) saveKit(player, event.getView().getTopInventory());
-        else if (title.equals(MACE_MENU)) saveMaceKit(player, event.getView().getTopInventory());
-        else if (title.startsWith("Kit: ")) saveCustomModeKit(player, event.getView().getTopInventory(), title.substring(5).toUpperCase(Locale.ROOT));
+        boolean editor = title.equals(EDIT_MENU) || title.equals(MACE_MENU) || title.startsWith("Kit: ");
+        if (!editor) return;
+        Inventory kitInventory = event.getView().getTopInventory();
+        ItemStack cursor = player.getItemOnCursor();
+        if (cursor != null && !cursor.getType().isAir()) {
+            boolean stored = false;
+            for (int slot = 0; slot < 36; slot++) {
+                ItemStack existing = kitInventory.getItem(slot);
+                if (existing == null || existing.getType().isAir()) {
+                    kitInventory.setItem(slot, cursor.clone());
+                    stored = true;
+                    break;
+                }
+            }
+            player.setItemOnCursor(null);
+            if (!stored) player.sendMessage(PREFIX + ChatColor.RED + "Your kit was full; the cursor item was not allowed back into your lobby inventory.");
+        }
+        if (title.equals(EDIT_MENU)) saveKit(player, kitInventory);
+        else if (title.equals(MACE_MENU)) saveMaceKit(player, kitInventory);
+        else saveCustomModeKit(player, kitInventory, title.substring(5).toUpperCase(Locale.ROOT));
     }
 
     private void buyBedWarsItem(Player player, int slot) {
