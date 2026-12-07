@@ -600,8 +600,8 @@ public final class NebulaGames implements Listener {
         duelPlayers.put(b.getUniqueId(), match);
         snapshots.put(a.getUniqueId(), PlayerSnapshot.capture(a));
         snapshots.put(b.getUniqueId(), PlayerSnapshot.capture(b));
-        prepareDuelPlayer(a, new Location(world, -14.5, 110, 0.5), mode)
-        prepareDuelPlayer(b, new Location(world, 14.5, 110, 0.5), mode)
+        prepareDuelPlayer(a, new Location(world, -14.5, 110, 0.5), mode);
+        prepareDuelPlayer(b, new Location(world, 14.5, 110, 0.5), mode);
         a.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + b.getName() + "!");
         b.sendMessage(PREFIX + ChatColor.GREEN + "CPvP duel started against " + a.getName() + "!");
     }
@@ -624,7 +624,7 @@ public final class NebulaGames implements Listener {
         }
         leaveDuelQueue(player);
         duelArenaOccupied = true;
-        DuelMatch match = new DuelMatch(world, id, null, null);
+        DuelMatch match = new DuelMatch(world, id, null, null, "CPVP");
         duelPlayers.put(id, match);
         snapshots.put(id, PlayerSnapshot.capture(player));
         prepareDuelPlayer(player, new Location(world, -14.5, 110, 0.5));
@@ -820,7 +820,7 @@ public final class NebulaGames implements Listener {
         if (match.finished) return;
         match.finished = true;
         String result = winnerName == null ? "Draw" : winnerName + " wins";
-        Bukkit.broadcastMessage(PREFIX + ChatColor.GOLD + result + " the CPvP duel!");
+        Bukkit.broadcastMessage(PREFIX + ChatColor.GOLD + result + " the " + match.mode + " duel!");
         if (match.botId != null) {
             Entity entity = Bukkit.getEntity(match.botId);
             if (entity != null) entity.remove();
@@ -887,16 +887,12 @@ public final class NebulaGames implements Listener {
                 else if (slot == 22) leaveBedWarsQueue(player);
                 player.closeInventory();
             } else if (title.equals(DUEL_MENU)) {
-                if (slot == 11) {
-                    queueDuel(player);
-                    player.closeInventory();
-                } else if (slot == 13) {
-                    player.closeInventory();
-                    startBotDuel(player);
-                } else if (slot == 15) {
-                    player.closeInventory();
-                    openKitEditor(player);
-                } else if (slot == 22) {
+                if (slot == 10) { queueDuel(player); player.closeInventory(); }
+                else if (slot == 12) { queueMaceDuel(player); player.closeInventory(); }
+                else if (slot == 14) { player.closeInventory(); startBotDuel(player); }
+                else if (slot == 16) { player.closeInventory(); openKitEditor(player); }
+                else if (slot == 18) { player.closeInventory(); openMaceKitEditor(player); }
+                else if (slot == 22) {
                     leaveDuelQueue(player);
                     player.closeInventory();
                 }
@@ -905,7 +901,7 @@ public final class NebulaGames implements Listener {
             }
             return;
         }
-        if (title.equals(EDIT_MENU)) {
+        if (title.equals(EDIT_MENU) || title.equals(MACE_MENU)) {
             if (isTopClick(event) && event.getRawSlot() == 53) {
                 event.setCancelled(true);
                 player.closeInventory();
@@ -917,8 +913,9 @@ public final class NebulaGames implements Listener {
 
     @EventHandler
     public void onKitEditorClose(InventoryCloseEvent event) {
-        if (!event.getView().getTitle().equals(EDIT_MENU)) return;
-        if (event.getPlayer() instanceof Player player) saveKit(player, event.getView().getTopInventory());
+        if (!(event.getPlayer() instanceof Player player)) return;
+        if (event.getView().getTitle().equals(EDIT_MENU)) saveKit(player, event.getView().getTopInventory());
+        else if (event.getView().getTitle().equals(MACE_MENU)) saveMaceKit(player, event.getView().getTopInventory());
     }
 
     private void buyBedWarsItem(Player player, int slot) {
