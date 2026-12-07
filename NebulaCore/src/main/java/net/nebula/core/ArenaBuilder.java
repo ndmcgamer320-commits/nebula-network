@@ -66,6 +66,17 @@ public final class ArenaBuilder {
 
     public static void buildDuel(World world) {
         if (world == null) return;
+        // Remove leftover bot, crystal, projectile, item-drop and XP entities
+        // inside the managed arena before rebuilding its blocks.
+        for (org.bukkit.entity.Entity entity : world.getEntities()) {
+            if (entity instanceof org.bukkit.entity.Player) continue;
+            Location location = entity.getLocation();
+            if (location.getX() >= -31 && location.getX() < 31
+                    && location.getY() >= 60 && location.getY() <= 120
+                    && location.getZ() >= -31 && location.getZ() < 31) {
+                entity.remove();
+            }
+        }
         // Exact 62x62 footprint: block coordinates -31 through 30.
         clear(world, -31, 60, -31, 30, 120, 30);
 
