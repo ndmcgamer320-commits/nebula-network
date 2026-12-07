@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Restore world and rank data (fast cache layer)
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             paper.jar
@@ -72,7 +72,6 @@ jobs:
           key: nebula-server-state-${{ github.run_id }}
           restore-keys: |
             nebula-server-state-
-          save-always: true
 
       - name: Restore latest verified repository snapshot
         run: bash scripts/server-state.sh restore
@@ -558,6 +557,27 @@ jobs:
           trap 'handle_signal 143' TERM
           trap shutdown_server EXIT
 
+          # Confirm that Paper and NebulaCore finish startup before exposing the server.
+          # NebulaCore owns the saved lobby, NPC routing, menus, ranks and HUD.
+          echo "Waiting for Paper and NebulaCore to finish startup..."
+          STARTUP_OK=0
+          for i in $(seq 1 180); do
+            if grep -Fq "NebulaCore enabled with AuthMe authentication" server-console.log \
+              && grep -Fq "Done (" server-console.log; then
+              STARTUP_OK=1
+              break
+            fi
+            if ! server_running; then break; fi
+            sleep 1
+          done
+          if [ "$STARTUP_OK" -ne 1 ]; then
+            echo "::error::Paper did not reach readiness with NebulaCore enabled. Refusing to expose a broken lobby."
+            echo "=== Startup diagnostics ==="
+            grep -Ei "NebulaCore|Citizens|Multiverse|AuthMe|ERROR|SEVERE|Exception|Done \(" server-console.log | tail -n 100 || true
+            exit 1
+          fi
+          echo "Paper and NebulaCore are ready; saved lobby/HUD startup check passed."
+
           END=$(( $(date +%s) + SECONDS_TO_RUN ))
           while server_running && [ "$(date +%s)" -lt "$END" ]; do
             sleep 15
@@ -599,6 +619,43 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash scripts/server-state.sh backup
+
+      - name: Save world and rank cache after verified clean shutdown
+        if: ${{ success() && steps.run-server.outputs.server_stopped == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+              paper.jar
+              # Named Nebula worlds plus every world folder's chunk/entity/player data.
+              world/
+              world_nether/
+              world_the_end/
+              lobby/
+              survival_1/
+              survival_2/
+              bedwars_1/
+              bedwars_2/
+              pillars_1/
+              pillars_2/
+              duel_arena/
+              mob_hunt/
+              mob_hunt_practice/
+              **/level.dat
+              **/uid.dat
+              **/region/**
+              **/entities/**
+              **/poi/**
+              **/data/**
+              **/playerdata/**
+              **/stats/**
+              **/advancements/**
+              plugins/
+              ops.json
+              usercache.json
+              whitelist.json
+              banned-players.json
+              banned-ips.json
+            key: nebula-server-state-${{ github.run_id }}
+  
 
       - name: Upload backup verification report
         if: ${{ always() }}
