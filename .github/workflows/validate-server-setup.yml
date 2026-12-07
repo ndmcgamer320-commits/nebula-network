@@ -64,6 +64,14 @@ jobs:
           for item in required:
               if item not in script:
                   raise SystemExit(f"Installer is missing expected entry: {item}")
+          for item in (
+              "Citizens-2.0.41-b4119.jar",
+              "LibsDisguises-11.0.18-Github.jar",
+              "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103",
+              "reuse_valid_jar",
+          ):
+              if item not in script:
+                  raise SystemExit(f"Pinned compatible plugin validation is missing: {item}")
 
           core_source = Path("NebulaCore/src/main/java/net/nebula/core/NebulaCore.java").read_text(encoding="utf-8")
           for item in (
@@ -96,6 +104,9 @@ jobs:
           for item in ("  rankperms:", "  opslist:"):
               if item not in plugin_yml:
                   raise SystemExit(f"Plugin command registration is missing: {item}")
+          mob_hunt_source = Path("NebulaCore/src/main/java/net/nebula/core/MobHuntGame.java").read_text(encoding="utf-8")
+          if "regenerateVillageArena();" in mob_hunt_source:
+              raise SystemExit("Mob Hunt must not regenerate the manually maintained village after a match.")
 
           if "floodgate" in workflow_path.read_text(encoding="utf-8").lower():
               raise SystemExit("Floodgate was found, but it was not requested.")
@@ -146,6 +157,27 @@ jobs:
           test -s plugins/DonutShop.jar
           test -s plugins/DonutSell.jar
           test -s plugins/xmoney-1.0.1.jar
+          test -s plugins/Citizens-2.0.41.jar
+          test -s plugins/LibsDisguises-11.0.18.jar
+          unzip -tq plugins/Citizens-2.0.41.jar >/dev/null
+          unzip -tq plugins/LibsDisguises-11.0.18.jar >/dev/null
+          unzip -p plugins/Citizens-2.0.41.jar plugin.yml | grep -Eq '^name:[[:space:]]*Citizens[[:space:]]*
+          grep -q 'aliases: \[\]' plugins/xMoney/config.yml
+          grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
+          echo "All requested plugin files downloaded and installer config changes passed."
+
+      - name: Compile NebulaCore
+        run: mvn -B -f NebulaCore/pom.xml clean package
+
+          unzip -p plugins/LibsDisguises-11.0.18.jar plugin.yml | grep -Eq '^name:[[:space:]]*LibsDisguises[[:space:]]*
+          grep -q 'aliases: \[\]' plugins/xMoney/config.yml
+          grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
+          echo "All requested plugin files downloaded and installer config changes passed."
+
+      - name: Compile NebulaCore
+        run: mvn -B -f NebulaCore/pom.xml clean package
+
+          test "$(sha256sum plugins/LibsDisguises-11.0.18.jar | awk '{print $1}')" = "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103"
           grep -q 'enabled: false' plugins/xMoney/config.yml
           grep -q 'aliases: \[\]' plugins/xMoney/config.yml
           grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
