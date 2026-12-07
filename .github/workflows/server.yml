@@ -298,27 +298,10 @@ jobs:
             fi
             echo "Installed verified $expected_name $expected_version: $output"
           }
-          # Pin the official PacketEvents 2.14.0 Spigot release by immutable Modrinth version ID.
-          # Verify its publisher-provided SHA-512 before accepting the archive.
-          if ! reuse_valid_jar plugins/packetevents-2.14.0.jar; then
-            pe_meta=$(curl -fsSL -H "User-Agent: NebulaNetwork/1.0 (https://github.com/ndmcgamer320-commits/nebula-network)" \
-              "https://api.modrinth.com/v2/version/m78nFxYg")
-            pe_url=$(echo "$pe_meta" | jq -r '.files[] | select(.filename == "packetevents-spigot-2.14.0.jar") | .url' | head -n 1)
-            pe_sha512=$(echo "$pe_meta" | jq -r '.files[] | select(.filename == "packetevents-spigot-2.14.0.jar") | .hashes.sha512' | head -n 1)
-            if [ -z "$pe_url" ] || [ -z "$pe_sha512" ] || [ "$pe_url" = "null" ] || [ "$pe_sha512" = "null" ]; then
-              echo "::error::Official PacketEvents 2.14.0 metadata did not contain its JAR URL and SHA-512."
-              exit 1
-            fi
-            curl -fL --retry 3 "$pe_url" -o plugins/packetevents-2.14.0.jar
-            test -s plugins/packetevents-2.14.0.jar
-            actual_pe_sha512=$(sha512sum plugins/packetevents-2.14.0.jar | awk '{print $1}')
-            if [ "$actual_pe_sha512" != "$pe_sha512" ]; then
-              echo "::error::PacketEvents 2.14.0 SHA-512 verification failed."
-              exit 1
-            fi
-            unzip -tq plugins/packetevents-2.14.0.jar >/dev/null
-            echo "Installed and SHA-512 verified official PacketEvents 2.14.0 Spigot release."
-          fi
+          # Resolve PacketEvents through the same known-working Modrinth release
+          # query used by the other plugins. The previous hard-coded version API ID
+          # was the installer failure point.
+          install_modrinth_plugin packetevents plugins/packetevents.jar
 
           install_pinned_plugin \
             "https://ci.citizensnpcs.co/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar" \
@@ -408,7 +391,7 @@ jobs:
           required_plugins=(
             "plugins/Citizens-2.0.41.jar"
             "plugins/LibsDisguises-11.0.18.jar"
-            "plugins/packetevents-2.14.0.jar"
+            "plugins/packetevents.jar"
             "plugins/AuthMe-6.0.1-Paper.jar"
             "plugins/Multiverse-Core-5.8.2.jar"
             "plugins/Multiverse-Inventories-5.3.2.jar"
