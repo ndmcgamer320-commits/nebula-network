@@ -298,14 +298,19 @@ jobs:
             fi
             echo "Installed verified $expected_name $expected_version: $output"
           }
-          # Resolve PacketEvents through the same known-working Modrinth release
-          # query used by the other plugins. The previous hard-coded version API ID
-          # was the installer failure point.
-          install_modrinth_plugin packetevents plugins/packetevents.jar
-
+          # PacketEvents 2.14.0 Spigot release, pinned to its official Modrinth file.
+          # This avoids ambiguous "primary file" selection from project-wide search.
+          rm -f plugins/packetevents.jar
           install_pinned_plugin \
-            "https://ci.citizensnpcs.co/job/Citizens2/4119/artifact/dist/target/Citizens-2.0.41-b4119.jar" \
-            plugins/Citizens-2.0.41.jar Citizens 2.0.41 ""
+            "https://cdn.modrinth.com/data/HYKaKraK/versions/m78nFxYg/packetevents-spigot-2.14.0.jar" \
+            plugins/packetevents.jar PacketEvents 2.14.0 ""
+
+          # Citizens build 4250 is the published 1.21.11 R7 build (version 2.0.43).
+          # Use the official Jenkins "All" view artifact route.
+          rm -f plugins/Citizens-2.0.43.jar
+          install_pinned_plugin \
+            "https://ci.citizensnpcs.co/view/All/job/Citizens2/4250/artifact/dist/target/Citizens-2.0.43-b4250.jar" \
+            plugins/Citizens-2.0.43.jar Citizens 2.0.43 ""
           rm -f plugins/LibsDisguises-26.11.10.jar plugins/LibsDisguises.jar
           install_pinned_plugin \
             "https://github.com/libraryaddict/LibsDisguises/releases/download/v11.0.18/LibsDisguises-11.0.18-Github.jar" \
@@ -389,7 +394,7 @@ jobs:
         run: |
           set -euo pipefail
           required_plugins=(
-            "plugins/Citizens-2.0.41.jar"
+            "plugins/Citizens-2.0.43.jar"
             "plugins/LibsDisguises-11.0.18.jar"
             "plugins/packetevents.jar"
             "plugins/AuthMe-6.0.1-Paper.jar"
