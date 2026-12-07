@@ -164,7 +164,7 @@ jobs:
             plugins/GrimAC.jar \
             plugins/SimpleVoiceChat-Paper.jar \
             plugins/WorldEdit.jar \
-            plugins/packetevents-2.14.0.jar \
+            plugins/packetevents.jar \
             plugins/AuthMe-6.0.1-Paper.jar \
             plugins/Citizens-2.0.41.jar \
             plugins/LibsDisguises-11.0.18.jar \
