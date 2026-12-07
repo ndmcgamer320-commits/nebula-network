@@ -7,6 +7,7 @@ REMOTE="$TEMP_ROOT/remote.git"
 WORK="$TEMP_ROOT/work"
 RUNNER_TEMP_DIR="$TEMP_ROOT/runner-temp"
 mkdir -p "$WORK" "$RUNNER_TEMP_DIR"
+export AUTHME_BACKUP_KEY="test-only-nebula-authme-passphrase-32chars"
 trap 'rm -rf "$TEMP_ROOT"' EXIT
 
 git init --bare "$REMOTE" >/dev/null
@@ -47,7 +48,7 @@ printf 'private log fixture\n' > "$WORK/logs/latest.log"
 )
 
 # The first snapshot must not contain credentials, IP-ban data or logs.
-if [ -e "$WORK/plugins/AuthMe" ] || [ -e "$WORK/plugins/VitaminMCP" ] || \
+if [ -e "$WORK/plugins/VitaminMCP" ] || \
    [ -e "$WORK/banned-ips.json" ] || [ -e "$WORK/logs" ]; then
   echo "Sensitive test files were not removed before the cache/backup save."
   exit 1
@@ -74,10 +75,18 @@ test -s "$WORK/world/playerdata/test-uuid.dat"
 test -s "$WORK/world/stats/test-uuid.json"
 test -s "$WORK/world/advancements/test-uuid.json"
 test -s "$WORK/plugins/NebulaCore/settings.yml"
+test -s "$WORK/plugins/AuthMe/authme.db"
+grep -Fxq 'password hash fixture' "$WORK/plugins/AuthMe/authme.db"
+if git --git-dir="$REMOTE" ls-tree -r --name-only refs/heads/server-backup | grep -Eq '(^|/)plugins/AuthMe/'; then
+  echo "AuthMe plaintext files were committed to the public snapshot."
+  exit 1
+fi
+git --git-dir="$REMOTE" show refs/heads/server-backup:server-snapshot/authme-data.tar.gpg > "$TEMP_ROOT/authme-data.tar.gpg"
+test -s "$TEMP_ROOT/authme-data.tar.gpg"
 test -s "$WORK/paper.jar"
 test -s "$WORK/ops.json"
 test -s "$WORK/banned-players.json"
-test ! -e "$WORK/plugins/AuthMe"
+test -s "$WORK/plugins/AuthMe/authme.db"
 test ! -e "$WORK/plugins/VitaminMCP"
 test ! -e "$WORK/banned-ips.json"
 test ! -e "$WORK/logs"
@@ -105,9 +114,11 @@ printf 'cached rank settings must survive\n' > "$WORK/plugins/NebulaCore/setting
 )
 grep -Fxq 'cached lobby must survive' "$WORK/lobby/level.dat"
 grep -Fxq 'cached rank settings must survive' "$WORK/plugins/NebulaCore/settings.yml"
+test -s "$WORK/plugins/AuthMe/authme.db"
+grep -Fxq 'password hash fixture' "$WORK/plugins/AuthMe/authme.db"
 test -s "$WORK/world/playerdata/test-uuid.dat"
-test ! -e "$WORK/plugins/AuthMe"
+test -s "$WORK/plugins/AuthMe/authme.db"
 test ! -e "$WORK/plugins/VitaminMCP"
 echo "PASS: incomplete lobby snapshot was ignored and cached lobby/rank/world data was preserved."
 
-echo "PASS: snapshot publish, checksum verification, world/player/plugin restore, and sensitive-file exclusion."
+echo "PASS: encrypted AuthMe restore, public plaintext exclusion, snapshot checksum and world/player/plugin restore."
