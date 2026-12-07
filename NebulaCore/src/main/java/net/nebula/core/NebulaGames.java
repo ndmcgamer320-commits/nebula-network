@@ -537,7 +537,8 @@ public final class NebulaGames implements Listener {
         snapshots.put(id, PlayerSnapshot.capture(player));
         prepareDuelPlayer(player, new Location(world, -14.5, 101, 0.5));
 
-        Zombie bot = (Zombie) world.spawnEntity(new Location(world, 14.5, 101, 0.5), EntityType.ZOMBIE);
+        Zombie bot = (Zombie) world.spawnEntity(
+                safeDuelSpawn(world, new Location(world, 14.5, 110, 0.5)), EntityType.ZOMBIE);
         bot.setAdult();
         bot.setCustomName(ChatColor.RED + "" + ChatColor.BOLD + "Nebula Practice Bot");
         bot.setCustomNameVisible(true);
@@ -567,9 +568,35 @@ public final class NebulaGames implements Listener {
         player.sendMessage(PREFIX + ChatColor.GREEN + "Practice started. The training bot will chase and attack you. Defeat it to finish.");
     }
 
+    /**
+     * Duel arena floor is a 10-layer grass platform. Always place players above
+     * its highest solid block, with three clear blocks of headroom, rather than
+     * trusting hard-coded Y coordinates from old bot-duel code.
+     */
+    private Location safeDuelSpawn(World world, Location preferred) {
+        int x = preferred.getBlockX();
+        int z = preferred.getBlockZ();
+        world.getChunkAt(x >> 4, z >> 4).load(true);
+        int floorY = world.getHighestBlockYAt(x, z);
+        if (floorY < world.getMinHeight() || !world.getBlockAt(x, floorY, z).getType().isSolid()) {
+            throw new IllegalStateException("No solid duel spawn floor at " + x + "," + z);
+        }
+        for (int dy = 1; dy <= 3; dy++) {
+            world.getBlockAt(x, floorY + dy, z).setType(Material.AIR, false);
+        }
+        Location safe = new Location(world, x + 0.5, floorY + 1.0, z + 0.5,
+                preferred.getYaw(), preferred.getPitch());
+        if (!safe.getBlock().isPassable()
+                || !safe.clone().add(0, 1, 0).getBlock().isPassable()) {
+            throw new IllegalStateException("Duel spawn headroom is blocked at " + safe);
+        }
+        return safe;
+    }
+
     private void prepareDuelPlayer(Player player, Location spawn) {
         preparePlayer(player);
-        player.teleport(spawn);
+        player.teleport(safeDuelSpawn(spawn.getWorld(), spawn));
+        player.setFallDistance(0f);
         player.getInventory().setStorageContents(defaultKitStorage());
         player.getInventory().setArmorContents(defaultKitArmor());
         player.getInventory().setItemInOffHand(new ItemStack(Material.TOTEM_OF_UNDYING));
