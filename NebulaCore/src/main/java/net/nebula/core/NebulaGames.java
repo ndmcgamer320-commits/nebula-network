@@ -73,6 +73,7 @@ public final class NebulaGames implements Listener {
     private File customKitFile;
     private YamlConfiguration customKitConfig;
     private final Random random = new Random();
+    private int bedWarsGeneratorTicks = 0;
 
     public NebulaGames(JavaPlugin plugin, Location lobby) {
         this.plugin = plugin;
@@ -87,7 +88,7 @@ public final class NebulaGames implements Listener {
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnLobbyNpcs, 40L);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnBedWarsShops, 30L);
-        Bukkit.getScheduler().runTaskTimer(plugin, this::runGenerators, 200L, 200L);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::runGenerators, 20L, 20L);
     }
 
     /** Move all lobby game NPCs to the currently saved spawn. */
@@ -338,6 +339,11 @@ public final class NebulaGames implements Listener {
                     player.sendMessage(PREFIX + ChatColor.RED + "Look at a placed bed block within 6 blocks."); return;
                 }
                 saveBedWarsLocation("beds." + team, target.getLocation());
+                if (target.getBlockData() instanceof org.bukkit.block.data.type.Bed bed) {
+                    Block other = target.getRelative(bed.getPart() == org.bukkit.block.data.type.Bed.Part.HEAD
+                            ? bed.getFacing().getOppositeFace() : bed.getFacing());
+                    saveBedWarsLocation("beds." + team + ".other", other.getLocation());
+                }
                 player.sendMessage(PREFIX + ChatColor.GREEN + "Saved " + team + " bed location."); return;
             }
             if (action.equals("interval") && args.length >= 2) {
@@ -345,7 +351,7 @@ public final class NebulaGames implements Listener {
                     int seconds = Integer.parseInt(args[1]);
                     if (seconds < 1 || seconds > 120) throw new NumberFormatException();
                     plugin.getConfig().set("bedwars.generator-interval-seconds", seconds); plugin.saveConfig();
-                    player.sendMessage(PREFIX + ChatColor.GREEN + "Generator interval set to " + seconds + " seconds (next match).");
+                    player.sendMessage(PREFIX + ChatColor.GREEN + "Generator interval set to " + seconds + " seconds.");
                 } catch (NumberFormatException ex) { player.sendMessage(PREFIX + ChatColor.RED + "Use /bedwars interval 1-120."); }
                 return;
             }
@@ -458,6 +464,7 @@ public final class NebulaGames implements Listener {
         }
         BedWarsMatch match = new BedWarsMatch(world, teamSize);
         activeBedWars = match;
+        bedWarsGeneratorTicks = 0;
         for (int i = 0; i < players.size(); i++) {
             Player player = players.get(i);
             boolean red = i < teamSize;
@@ -509,6 +516,10 @@ public final class NebulaGames implements Listener {
     private void runGenerators() {
         BedWarsMatch match = activeBedWars;
         if (match == null || match.finished) return;
+        bedWarsGeneratorTicks++;
+        int interval = Math.max(1, plugin.getConfig().getInt("bedwars.generator-interval-seconds", 10));
+        if (bedWarsGeneratorTicks < interval) return;
+        bedWarsGeneratorTicks = 0;
         dropBedWarsGenerator(match, "iron", Material.IRON_INGOT, 2);
         if (random.nextInt(3) == 0) dropBedWarsGenerator(match, "gold", Material.GOLD_INGOT, 1);
         if (random.nextInt(6) == 0) dropBedWarsGenerator(match, "diamond", Material.DIAMOND, 1);
@@ -1424,13 +1435,9 @@ public final class NebulaGames implements Listener {
         if (match != null && !match.finished) {
             Block block = event.getBlock();
             if (block.getType() == Material.RED_BED || block.getType() == Material.BLUE_BED) {
-                int x = block.getX();
-                boolean redBed = x == -29 || x == -28;
-                boolean blueBed = x == 28 || x == 29;
-                if (block.getY() != 100 || block.getZ() != 0 || (!redBed && !blueBed)) {
-                    event.setCancelled(true);
-                    return;
-                }
+                boolean redBed = isConfiguredBedPart(match, block, "red", -29);
+                boolean blueBed = isConfiguredBedPart(match, block, "blue", 28);
+                if (!redBed && !blueBed) { event.setCancelled(true); return; }
                 boolean playersRed = match.red.contains(id);
                 if ((redBed && playersRed) || (blueBed && !playersRed)) {
                     event.setCancelled(true);
@@ -1440,11 +1447,11 @@ public final class NebulaGames implements Listener {
                 event.setCancelled(true);
                 if (redBed && match.redBedAlive) {
                     match.redBedAlive = false;
-                    clearBed(match.world, -29);
+                    clearConfiguredBed(match, "red", -29);
                     Bukkit.broadcastMessage(PREFIX + ChatColor.RED + "Red bed destroyed!");
                 } else if (blueBed && match.blueBedAlive) {
                     match.blueBedAlive = false;
-                    clearBed(match.world, 29);
+                    clearConfiguredBed(match, "blue", 29);
                     Bukkit.broadcastMessage(PREFIX + ChatColor.BLUE + "Blue bed destroyed!");
                 }
                 return;
@@ -1460,6 +1467,26 @@ public final class NebulaGames implements Listener {
                 event.setCancelled(true);
             }
         }
+    }
+
+    private boolean isConfiguredBedPart(BedWarsMatch match, Block block, String team, int fallbackX) {
+        Location first = bedWarsLocation("beds." + team, match.world, new Location(match.world, fallbackX, 100, 0));
+        Location second = bedWarsLocation("beds." + team + ".other", match.world,
+                new Location(match.world, fallbackX + (fallbackX < 0 ? 1 : 1), 100, 0));
+        return sameBlock(first, block) || sameBlock(second, block);
+    }
+
+    private boolean sameBlock(Location location, Block block) {
+        return location.getWorld().equals(block.getWorld()) && location.getBlockX() == block.getX()
+                && location.getBlockY() == block.getY() && location.getBlockZ() == block.getZ();
+    }
+
+    private void clearConfiguredBed(BedWarsMatch match, String team, int fallbackX) {
+        Location first = bedWarsLocation("beds." + team, match.world, new Location(match.world, fallbackX, 100, 0));
+        Location second = bedWarsLocation("beds." + team + ".other", match.world,
+                new Location(match.world, fallbackX + 1, 100, 0));
+        first.getBlock().setType(Material.AIR, false);
+        second.getBlock().setType(Material.AIR, false);
     }
 
     private void clearBed(World world, int x) {
@@ -1703,7 +1730,7 @@ public final class NebulaGames implements Listener {
     }
 
     private void spawnBedWarsShops() {
-        World world = Bukkit.getWorld("bedwars_void");
+        World world = Bukkit.getWorld(plugin.getConfig().getString("bedwars.map", "bedwars_void"));
         if (world == null) return;
         for (Entity entity : world.getEntities()) {
             if (entity instanceof Villager villager
