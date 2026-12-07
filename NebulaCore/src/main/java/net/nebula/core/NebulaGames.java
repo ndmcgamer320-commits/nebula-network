@@ -1,12 +1,18 @@
 package net.nebula.core;
 
 import java.util.*;
+import java.io.File;
+import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.*;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.*;
@@ -51,6 +57,8 @@ public final class NebulaGames implements Listener {
     private final Map<UUID, DuelMatch> bots = new HashMap<>();
     private final Map<UUID, ItemStack[]> customKits = new HashMap<>();
     private final Map<UUID, PlayerSnapshot> snapshots = new HashMap<>();
+    private File customKitFile;
+    private YamlConfiguration customKitConfig;
     private final Random random = new Random();
 
     public NebulaGames(JavaPlugin plugin, Location lobby) {
@@ -61,6 +69,7 @@ public final class NebulaGames implements Listener {
     }
 
     public void enable() {
+        loadCustomKits();
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnLobbyNpcs, 40L);
         Bukkit.getScheduler().runTaskLater(plugin, this::spawnBedWarsShops, 30L);
@@ -663,13 +672,66 @@ public final class NebulaGames implements Listener {
         return kit;
     }
 
+    private void loadCustomKits() {
+        customKitFile = new File(plugin.getDataFolder(), "duel-kits.yml");
+        if (!plugin.getDataFolder().exists() && !plugin.getDataFolder().mkdirs()) {
+            plugin.getLogger().severe("Could not create the NebulaCore data folder; custom duel kits cannot be loaded.");
+            return;
+        }
+        customKitConfig = YamlConfiguration.loadConfiguration(customKitFile);
+        ConfigurationSection root = customKitConfig.getConfigurationSection("kits");
+        if (root == null) return;
+        for (String uuidText : root.getKeys(false)) {
+            try {
+                UUID uuid = UUID.fromString(uuidText);
+                ConfigurationSection section = root.getConfigurationSection(uuidText);
+                if (section == null || !section.getBoolean("saved", false)) continue;
+                ItemStack[] kit = new ItemStack[41];
+                for (int slot = 0; slot < 36; slot++) kit[slot] = cloneItem(section.getItemStack("storage." + slot));
+                for (int slot = 0; slot < 4; slot++) kit[36 + slot] = cloneItem(section.getItemStack("armor." + slot));
+                kit[40] = cloneItem(section.getItemStack("offhand"));
+                customKits.put(uuid, kit);
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning("Ignoring an invalid UUID entry in duel-kits.yml.");
+            }
+        }
+        plugin.getLogger().info("Loaded " + customKits.size() + " persistent custom duel kit(s).");
+    }
+
+    private void persistCustomKit(UUID uuid, ItemStack[] kit) {
+        if (customKitConfig == null) {
+            loadCustomKits();
+            if (customKitConfig == null) return;
+        }
+        String base = "kits." + uuid;
+        customKitConfig.set(base, null);
+        customKitConfig.set(base + ".saved", true);
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack item = cloneItem(kit[slot]);
+            if (item != null && !item.getType().isAir()) customKitConfig.set(base + ".storage." + slot, item);
+        }
+        for (int slot = 0; slot < 4; slot++) {
+            ItemStack item = cloneItem(kit[36 + slot]);
+            if (item != null && !item.getType().isAir()) customKitConfig.set(base + ".armor." + slot, item);
+        }
+        ItemStack offhand = cloneItem(kit[40]);
+        if (offhand != null && !offhand.getType().isAir()) customKitConfig.set(base + ".offhand", offhand);
+        try {
+            customKitConfig.save(customKitFile);
+        } catch (IOException ex) {
+            plugin.getLogger().severe("Could not save the custom duel kit for " + uuid + ": " + ex.getMessage());
+        }
+    }
+
     private void saveKit(Player player, Inventory editor) {
         ItemStack[] kit = new ItemStack[41];
         for (int i = 0; i < 36; i++) kit[i] = cloneItem(editor.getItem(i));
         for (int i = 0; i < 4; i++) kit[36 + i] = cloneItem(editor.getItem(45 + i));
         kit[40] = cloneItem(editor.getItem(49));
-        customKits.put(player.getUniqueId(), kit);
-        player.sendMessage(PREFIX + ChatColor.GREEN + "Your CPvP kit has been saved for this server session.");
+        UUID uuid = player.getUniqueId();
+        customKits.put(uuid, kit);
+        persistCustomKit(uuid, kit);
+        player.sendMessage(PREFIX + ChatColor.GREEN + "Your CPvP kit has been saved permanently.");
     }
 
     private void finishDuel(DuelMatch match, UUID winner, String winnerName) {
@@ -920,6 +982,40 @@ public final class NebulaGames implements Listener {
             if (block.getY() <= 96 || Math.abs(block.getX()) > 30 || Math.abs(block.getZ()) > 30
                     || block.getType() == Material.WATER || block.getType() == Material.LAVA) event.setCancelled(true);
         }
+    }
+
+    /**
+     * FastCrystal for CPvP duels: place crystals immediately on valid obsidian
+     * or bedrock with two clear blocks above. It consumes exactly one crystal
+     * and adds no artificial placement cooldown.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFastCrystalPlace(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Player player = event.getPlayer();
+        DuelMatch match = duelPlayers.get(player.getUniqueId());
+        if (match == null || match.finished || !player.getWorld().equals(match.world)) return;
+        ItemStack held = player.getInventory().getItemInMainHand();
+        if (held.getType() != Material.END_CRYSTAL || held.getAmount() <= 0) return;
+        Block base = event.getClickedBlock();
+        if (base == null || event.getBlockFace() != BlockFace.UP
+                || (base.getType() != Material.OBSIDIAN && base.getType() != Material.BEDROCK)) return;
+        Block firstAir = base.getRelative(BlockFace.UP);
+        Block secondAir = firstAir.getRelative(BlockFace.UP);
+        if (!firstAir.isPassable() || !secondAir.isPassable()) return;
+        Location crystalLocation = new Location(match.world,
+                base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5);
+        boolean occupied = match.world.getNearbyEntities(crystalLocation, 0.8, 1.8, 0.8)
+                .stream().anyMatch(entity -> entity instanceof EnderCrystal);
+        if (occupied) return;
+
+        event.setCancelled(true);
+        EnderCrystal crystal = match.world.spawn(crystalLocation, EnderCrystal.class);
+        crystal.setShowingBottom(false);
+        if (held.getAmount() == 1) player.getInventory().setItemInMainHand(null);
+        else held.setAmount(held.getAmount() - 1);
+        player.updateInventory();
+        match.world.playSound(crystalLocation, Sound.BLOCK_AMETHYST_BLOCK_PLACE, 0.8f, 1.4f);
     }
 
     @EventHandler
