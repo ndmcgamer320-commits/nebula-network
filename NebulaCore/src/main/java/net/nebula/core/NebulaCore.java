@@ -1364,6 +1364,10 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             if (sender instanceof Player p) games.handleDuelCommand(p, args); else sender.sendMessage("Players only.");
             return true;
         }
+        if (command.getName().equalsIgnoreCase("add")) {
+            if (sender instanceof Player p) games.handleAddCommand(p, args); else sender.sendMessage("Players only.");
+            return true;
+        }
         if (command.getName().equalsIgnoreCase("arenareset")) {
             if (!hasNetworkAdmin(sender)) { sender.sendMessage(PREFIX + "No permission."); return true; }
             String target = args.length == 0 ? "all" : args[0].toLowerCase();
