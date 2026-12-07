@@ -115,7 +115,7 @@ jobs:
               raise SystemExit("Mob Hunt must not regenerate the manually maintained village after a match.")
           for item in ("onMobHuntCombatDamage", "hunterAttackingHider", "hiderAttackingHunter",
                        "PotionSplashEvent", "giveWitchPotions", "PotionEffectType.INSTANT_DAMAGE",
-                       "case \\"ENDERMAN\\"", "case \\"BEE\\"", "safePracticeSpawn"):
+                       'case "ENDERMAN"', 'case "BEE"', "safePracticeSpawn"):
               if item not in mob_hunt_source:
                   raise SystemExit(f"Mob Hunt combat/ability/spawn feature is missing: {item}")
           for obsolete in ("onNoDamage(", "onHunterHitHider("):
