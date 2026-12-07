@@ -83,7 +83,7 @@ public final class NebulaHud implements Listener {
                 updateTab(player);
                 updateSidebar(player);
             }
-        }, 10L, 5L);
+        }, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             reloadNetworkStats();
             refreshLeaderboardHologram();
@@ -294,7 +294,6 @@ public final class NebulaHud implements Listener {
         objective.setDisplayName(hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "" + ChatColor.BOLD
                 + formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA")));
         List<String> old = previousLines.getOrDefault(id, List.of());
-        for (String line : old) board.resetScores(line);
 
         Runtime runtime = Runtime.getRuntime();
         String worldName = player.getWorld().equals(lobby.getWorld()) ? "Lobby" : player.getWorld().getName();
@@ -318,11 +317,15 @@ public final class NebulaHud implements Listener {
         String brandEntry = ChatColor.DARK_BLUE.toString();
         Team brandLine = board.getTeam("n_brandline");
         if (brandLine == null) brandLine = board.registerNewTeam("n_brandline");
-        List<String> brandParts = splitLegacyText(animatedPurple("nebulanetwork", animationFrame), 48);
+        List<String> brandParts = splitLegacyText(ChatColor.LIGHT_PURPLE + "NEBULA NETWORK", 48);
         brandLine.setPrefix(brandParts.get(0));
         brandLine.setSuffix(brandParts.get(1));
         if (!brandLine.hasEntry(brandEntry)) brandLine.addEntry(brandEntry);
         lines.add(brandEntry);
+        Set<String> currentLines = new HashSet<>(lines);
+        for (String oldLine : old) {
+            if (!currentLines.contains(oldLine)) board.resetScores(oldLine);
+        }
         int score = lines.size();
         for (String line : lines) objective.getScore(line).setScore(score--);
         previousLines.put(id, lines);
@@ -417,9 +420,6 @@ public final class NebulaHud implements Listener {
     }
 
     private void updateNameTagTeams(Scoreboard board) {
-        for (Team old : new ArrayList<>(board.getTeams())) {
-            if (old.getName().startsWith("nebula_r")) old.unregister();
-        }
         Map<String, Team> teams = new HashMap<>();
         for (Player online : Bukkit.getOnlinePlayers()) {
             String rank = getRank(online);
@@ -427,14 +427,15 @@ public final class NebulaHud implements Listener {
             String key = "nebula_r" + Integer.toHexString((rank + "|" + role).hashCode());
             Team team = teams.get(key);
             if (team == null) {
-                team = board.registerNewTeam(key);
-                String prefix = mobHuntRolePrefix(online) + rankPrefix(rank);
-                if (prefix.length() > 64) prefix = prefix.substring(0, 64);
-                team.setPrefix(prefix);
-                team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.ALWAYS);
+                team = board.getTeam(key);
+                if (team == null) team = board.registerNewTeam(key);
                 teams.put(key, team);
             }
-            team.addEntry(online.getName());
+            String prefix = mobHuntRolePrefix(online) + rankPrefix(rank);
+            if (prefix.length() > 64) prefix = prefix.substring(0, 64);
+            team.setPrefix(prefix);
+            team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.ALWAYS);
+            if (!team.hasEntry(online.getName())) team.addEntry(online.getName());
         }
     }
 
