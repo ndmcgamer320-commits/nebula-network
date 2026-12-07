@@ -1284,7 +1284,7 @@ public final class MobHuntGame implements Listener {
         }
         active.ending = true;
         match = null;
-        regenerateVillageArena();
+        // Keep the manually maintained village and player edits persistent between matches.
     }
 
     private void regenerateVillageArena() {
