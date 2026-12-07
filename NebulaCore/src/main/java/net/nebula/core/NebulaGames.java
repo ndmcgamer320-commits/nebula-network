@@ -280,7 +280,7 @@ public final class NebulaGames implements Listener {
     }
 
     public void openDuelMenu(Player player) {
-        Inventory inv = Bukkit.createInventory(null, 27, DUEL_MENU);
+        Inventory inv = Bukkit.createInventory(null, 54, DUEL_MENU);
         inv.setItem(10, named(Material.END_CRYSTAL, ChatColor.AQUA + "CPvP Queue", "Crystal PvP matchmaking"));
         inv.setItem(12, named(Material.MACE, ChatColor.GOLD + "Mace Queue", "Separate mace duel matchmaking"));
         inv.setItem(14, named(Material.ZOMBIE_HEAD, ChatColor.GREEN + "Practice Bot", "Start a solo CPvP practice duel"));
@@ -291,7 +291,7 @@ public final class NebulaGames implements Listener {
         if (modes != null) {
             int slot = 27;
             for (String mode : modes.getKeys(false)) {
-                if (slot > 44) break;
+                if (slot > 53) break;
                 Material icon;
                 try { icon = Material.valueOf(modes.getString(mode + ".icon", "DIAMOND_SWORD")); }
                 catch (IllegalArgumentException ex) { icon = Material.DIAMOND_SWORD; }
@@ -1017,7 +1017,7 @@ public final class NebulaGames implements Listener {
                 else if (slot == 14) { player.closeInventory(); startBotDuel(player); }
                 else if (slot == 16) { player.closeInventory(); openKitEditor(player); }
                 else if (slot == 18) { player.closeInventory(); openMaceKitEditor(player); }
-                else if (slot >= 27 && slot <= 44 && event.getCurrentItem() != null) {
+                else if (slot >= 27 && slot <= 53 && event.getCurrentItem() != null && event.getCurrentItem().hasItemMeta() && event.getCurrentItem().getItemMeta().hasDisplayName()) {
                     String mode = ChatColor.stripColor(event.getCurrentItem().getItemMeta().getDisplayName()).toUpperCase(Locale.ROOT);
                     player.closeInventory();
                     if (event.isRightClick()) openCustomKitEditor(player, mode);
