@@ -556,8 +556,10 @@ public final class NebulaGames implements Listener {
     }
 
     private Location bedWarsSpawn(BedWarsMatch match, UUID player) {
-        return isTeamRed(match, player) ? new Location(match.world, -24.5, 100, 0.5)
+        boolean red = isTeamRed(match, player);
+        Location fallback = red ? new Location(match.world, -24.5, 100, 0.5)
                 : new Location(match.world, 24.5, 100, 0.5);
+        return bedWarsLocation("spawns." + (red ? "red" : "blue"), match.world, fallback);
     }
 
     private void queueDuel(Player player) {
