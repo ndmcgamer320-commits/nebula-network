@@ -17,7 +17,7 @@ git -C "$WORK" remote add origin "$REMOTE"
 
 mkdir -p "$WORK/world/region" "$WORK/world/playerdata" \
          "$WORK/world/stats" "$WORK/world/advancements" \
-         "$WORK/plugins/NebulaCore" "$WORK/plugins/AuthMe" \
+         "$WORK/lobby/region" "$WORK/plugins/NebulaCore" "$WORK/plugins/AuthMe" \
          "$WORK/plugins/VitaminMCP" "$WORK/logs"
 printf 'world fixture\n' > "$WORK/world/level.dat"
 printf 'region fixture\n' > "$WORK/world/region/r.0.0.mca"
@@ -52,7 +52,7 @@ if [ -e "$WORK/plugins/AuthMe" ] || [ -e "$WORK/plugins/VitaminMCP" ] || \
 fi
 
 # Simulate a new runner with an empty local server state.
-rm -rf "$WORK/world" "$WORK/plugins"
+rm -rf "$WORK/world" "$WORK/lobby" "$WORK/plugins"
 rm -f "$WORK/paper.jar" "$WORK/ops.json" "$WORK/banned-players.json"
 
 (
@@ -65,6 +65,8 @@ rm -f "$WORK/paper.jar" "$WORK/ops.json" "$WORK/banned-players.json"
 )
 
 test -s "$WORK/world/level.dat"
+test -s "$WORK/lobby/level.dat"
+test -s "$WORK/lobby/region/r.0.0.mca"
 test -s "$WORK/world/region/r.0.0.mca"
 test -s "$WORK/world/playerdata/test-uuid.dat"
 test -s "$WORK/world/stats/test-uuid.json"
@@ -77,5 +79,33 @@ test ! -e "$WORK/plugins/AuthMe"
 test ! -e "$WORK/plugins/VitaminMCP"
 test ! -e "$WORK/banned-ips.json"
 test ! -e "$WORK/logs"
+
+# Simulate the incomplete run #64 snapshot: remove "lobby" from the manifest
+# while leaving the cache populated. Restore must ignore it, not erase the cache.
+TAMPER="$TEMP_ROOT/tamper"
+git clone --quiet --branch server-backup "$REMOTE" "$TAMPER"
+git -C "$TAMPER" config user.name "Nebula test"
+git -C "$TAMPER" config user.email "nebula-test@example.invalid"
+sed -i '/^lobby$/d' "$TAMPER/server-snapshot/world-paths.txt"
+git -C "$TAMPER" add server-snapshot/world-paths.txt
+git -C "$TAMPER" commit -m "Test incomplete snapshot without lobby" >/dev/null
+git -C "$TAMPER" push --quiet --force origin server-backup
+
+printf 'cached lobby must survive\\n' > "$WORK/lobby/level.dat"
+printf 'cached rank settings must survive\\n' > "$WORK/plugins/NebulaCore/settings.yml"
+(
+  cd "$WORK"
+  export RUNNER_TEMP="$RUNNER_TEMP_DIR"
+  export GITHUB_RUN_ID="state-test-incomplete-restore"
+  export GITHUB_REPOSITORY="local/nebula-test"
+  export NEBULA_BACKUP_REMOTE="$REMOTE"
+  bash "$ROOT/scripts/server-state.sh" restore
+)
+grep -Fxq 'cached lobby must survive' "$WORK/lobby/level.dat"
+grep -Fxq 'cached rank settings must survive' "$WORK/plugins/NebulaCore/settings.yml"
+test -s "$WORK/world/playerdata/test-uuid.dat"
+test ! -e "$WORK/plugins/AuthMe"
+test ! -e "$WORK/plugins/VitaminMCP"
+echo "PASS: incomplete lobby snapshot was ignored and cached lobby/rank/world data was preserved."
 
 echo "PASS: snapshot publish, checksum verification, world/player/plugin restore, and sensitive-file exclusion."
