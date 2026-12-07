@@ -35,6 +35,20 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Prepare encrypted AuthMe persistence
+        env:
+          AUTHME_BACKUP_KEY: ${{ secrets.AUTHME_BACKUP_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AUTHME_BACKUP_KEY" ]; then
+            echo "::error::Create the AUTHME_BACKUP_KEY Actions secret before running Nebula Network."
+            exit 1
+          fi
+          command -v gpg >/dev/null 2>&1 || {
+            sudo apt-get update
+            sudo apt-get install -y gpg
+          }
+
       - name: Restore world and rank data (fast cache layer)
         uses: actions/cache/restore@v4
         with:
@@ -64,6 +78,8 @@ jobs:
             **/stats/**
             **/advancements/**
             plugins/
+            !plugins/AuthMe/
+            !plugins/AuthMe/**
             ops.json
             usercache.json
             whitelist.json
@@ -74,6 +90,8 @@ jobs:
             nebula-server-state-
 
       - name: Restore latest verified repository snapshot
+        env:
+          AUTHME_BACKUP_KEY: ${{ secrets.AUTHME_BACKUP_KEY }}
         run: bash scripts/server-state.sh restore
 
       - name: Record restored-world baseline
@@ -618,6 +636,7 @@ jobs:
         if: ${{ always() && steps.run-server.outputs.server_stopped == 'true' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          AUTHME_BACKUP_KEY: ${{ secrets.AUTHME_BACKUP_KEY }}
         run: bash scripts/server-state.sh backup
 
       - name: Save world and rank cache after verified clean shutdown
@@ -650,6 +669,8 @@ jobs:
             **/stats/**
             **/advancements/**
             plugins/
+            !plugins/AuthMe/
+            !plugins/AuthMe/**
             ops.json
             usercache.json
             whitelist.json
