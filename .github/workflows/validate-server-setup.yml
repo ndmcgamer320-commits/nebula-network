@@ -121,7 +121,8 @@ jobs:
                   raise SystemExit(f"Server-state protection is missing: {item}")
           for item in ("contents: write", "scripts/server-state.sh restore",
                        "scripts/server-state.sh baseline", "scripts/server-state.sh backup",
-                       "server_stopped == 'true'"):
+                       "server_stopped == 'true'", "banned-ips.json"):
+
               if item not in workflow_path.read_text(encoding="utf-8"):
                   raise SystemExit(f"Persistent server workflow wiring is missing: {item}")
 
