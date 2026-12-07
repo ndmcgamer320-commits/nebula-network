@@ -490,6 +490,12 @@ public final class NebulaGames implements Listener {
         // Rebuild only after every participant has left, so nobody is inside the arena
         // while its blocks are restored. This also resets bot-duel block changes.
         ArenaBuilder.buildDuel(match.world);
+        if (!ArenaBuilder.verifyDuel(match.world)) {
+            plugin.getLogger().severe("Duel arena verification failed after reset; keeping the arena locked to prevent the next match starting on a dirty map.");
+            Bukkit.getScheduler().runTaskLater(plugin, () -> tryReleaseDuelArena(match), 20L);
+            return;
+        }
+        plugin.getLogger().info("Duel arena reset verified: floor layers intact and no leftover entities.");
         duelArenaOccupied = false;
         startNextQueuedDuel();
     }
