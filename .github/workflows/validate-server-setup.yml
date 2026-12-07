@@ -125,13 +125,6 @@ jobs:
               if item not in workflow_path.read_text(encoding="utf-8"):
                   raise SystemExit(f"Persistent server workflow wiring is missing: {item}")
 
-          server_run = next(
-              (step for step in steps if step.get("name") == "Run Minecraft server and save the active world"),
-              None,
-          )
-          if not server_run:
-              raise SystemExit("Could not locate the server-start step to exclude it from this validation.")
-
           output = Path(os.environ["RUNNER_TEMP"]) / "nebula-plugin-installer.sh"
           output.write_text(script, encoding="utf-8")
           output.chmod(0o700)
@@ -152,36 +145,43 @@ jobs:
         run: |
           set -euo pipefail
           bash "$NEBULA_INSTALLER"
-          test -s plugins/Geyser-Spigot.jar
-          test -s plugins/DonutPay.jar
-          test -s plugins/DonutShop.jar
-          test -s plugins/DonutSell.jar
-          test -s plugins/xmoney-1.0.1.jar
-          test -s plugins/Citizens-2.0.41.jar
-          test -s plugins/LibsDisguises-11.0.18.jar
-          unzip -tq plugins/Citizens-2.0.41.jar >/dev/null
-          unzip -tq plugins/LibsDisguises-11.0.18.jar >/dev/null
-          unzip -p plugins/Citizens-2.0.41.jar plugin.yml | grep -Eq '^name:[[:space:]]*Citizens[[:space:]]*
-          grep -q 'aliases: \[\]' plugins/xMoney/config.yml
-          grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
-          echo "All requested plugin files downloaded and installer config changes passed."
 
-      - name: Compile NebulaCore
-        run: mvn -B -f NebulaCore/pom.xml clean package
+          for jar in \
+            plugins/ViaVersion.jar \
+            plugins/ViaBackwards.jar \
+            plugins/Geyser-Spigot.jar \
+            plugins/DonutPay.jar \
+            plugins/DonutShop.jar \
+            plugins/DonutSell.jar \
+            plugins/VitaminMCP.jar \
+            plugins/Chunky.jar \
+            plugins/PlayerViewDistance.jar \
+            plugins/LagTrace.jar \
+            plugins/TickWarden.jar \
+            plugins/Multiverse-Core-5.8.2.jar \
+            plugins/Multiverse-Inventories-5.3.2.jar \
+            plugins/VoidWorldGenerator-1.3.11.jar \
+            plugins/GrimAC.jar \
+            plugins/Simple-Voice-Chat-Paper.jar \
+            plugins/WorldEdit.jar \
+            plugins/packetevents-2.14.0.jar \
+            plugins/AuthMe-6.0.1-Paper.jar \
+            plugins/Citizens-2.0.41.jar \
+            plugins/LibsDisguises-11.0.18.jar \
+            plugins/xmoney-1.0.1.jar; do
+            test -s "$jar"
+            unzip -tq "$jar" >/dev/null
+            echo "Validated $jar"
+          done
 
-          unzip -p plugins/LibsDisguises-11.0.18.jar plugin.yml | grep -Eq '^name:[[:space:]]*LibsDisguises[[:space:]]*
-          grep -q 'aliases: \[\]' plugins/xMoney/config.yml
-          grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
-          echo "All requested plugin files downloaded and installer config changes passed."
-
-      - name: Compile NebulaCore
-        run: mvn -B -f NebulaCore/pom.xml clean package
-
+          unzip -p plugins/Citizens-2.0.41.jar plugin.yml | grep -Fq 'name: Citizens'
+          unzip -p plugins/LibsDisguises-11.0.18.jar plugin.yml | grep -Fq 'name: LibsDisguises'
           test "$(sha256sum plugins/LibsDisguises-11.0.18.jar | awk '{print $1}')" = "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103"
+
           grep -q 'enabled: false' plugins/xMoney/config.yml
           grep -q 'aliases: \[\]' plugins/xMoney/config.yml
           grep -q 'command: "sellitems"' plugins/DonutSell/guis/sell.yml
-          echo "All requested plugin files downloaded and installer config changes passed."
+          echo "All required plugin archives, pinned release metadata, xMoney config and DonutSell command changes passed."
 
       - name: Compile NebulaCore
         run: mvn -B -f NebulaCore/pom.xml clean package
