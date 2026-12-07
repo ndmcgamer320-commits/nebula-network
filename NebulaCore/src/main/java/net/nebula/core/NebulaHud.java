@@ -32,6 +32,7 @@ public final class NebulaHud implements Listener {
     private final Map<Integer, String> npcActions = new HashMap<>();
     private final Map<UUID, Scoreboard> scoreboards = new HashMap<>();
     private final Map<UUID, List<String>> previousLines = new HashMap<>();
+    private int animationFrame = 0;
     private final File statsFile;
     private YamlConfiguration statsData;
 
@@ -74,10 +75,15 @@ public final class NebulaHud implements Listener {
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 if (isLobby(player.getLocation())) applySpawnEffects(player);
+            }
+        }, 20L, 40L);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            animationFrame++;
+            for (Player player : Bukkit.getOnlinePlayers()) {
                 updateTab(player);
                 updateSidebar(player);
             }
-        }, 20L, 40L);
+        }, 10L, 5L);
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             reloadNetworkStats();
             refreshLeaderboardHologram();
@@ -250,12 +256,13 @@ public final class NebulaHud implements Listener {
         long used = runtime.totalMemory() - runtime.freeMemory();
         long max = runtime.maxMemory();
         String memory = gb(used) + "/" + gb(max) + " GB";
-        String headerText = plugin.getConfig().getString("hud.tab.header", "✦ NEBULA NETWORK ✦\nSurvival  •  Games  •  Community");
-        String footerText = plugin.getConfig().getString("hud.tab.footer", "Online: " + Bukkit.getOnlinePlayers().size() + "  |  RAM: " + memory + "\nHave a great time!");
-        ChatColor headerColor = hudColor("hud.tab.header-color", ChatColor.DARK_PURPLE);
+        String headerText = plugin.getConfig().getString("hud.tab.header", "✦ NEBULA NETWORK ✦");
+        String subHeader = plugin.getConfig().getString("hud.tab.subheader", "Survival  •  Games  •  Community");
+        String footerText = plugin.getConfig().getString("hud.tab.footer", "Online: %online%  |  RAM: %ram%");
         ChatColor footerColor = hudColor("hud.tab.footer-color", ChatColor.GRAY);
-        String header = headerColor + "" + ChatColor.BOLD + formatRankText(headerText);
-        String footer = footerColor + formatRankText(footerText.replace("%online%", String.valueOf(Bukkit.getOnlinePlayers().size())).replace("%ram%", memory));
+        String header = animatedPurple(headerText, animationFrame) + "\n" + ChatColor.LIGHT_PURPLE + formatRankText(subHeader);
+        String footer = footerColor + formatRankText(footerText.replace("%online%", String.valueOf(Bukkit.getOnlinePlayers().size())).replace("%ram%", memory))
+                + ChatColor.DARK_GRAY + "  |  " + ChatColor.LIGHT_PURPLE + "Ping: " + ChatColor.WHITE + player.getPing() + "ms";
         player.setPlayerListHeaderFooter(header, footer);
         player.setPlayerListName(mobHuntRolePrefix(player) + rankPrefix(rank) + ChatColor.WHITE + player.getName());
     }
@@ -296,16 +303,54 @@ public final class NebulaHud implements Listener {
         ChatColor accentColor = hudColor("hud.scoreboard.accent-color", ChatColor.AQUA);
         lines.add(ChatColor.DARK_GRAY + "----------------");
         String rank = getRank(player);
-        lines.add(labelColor + "Rank: " + rankPrefix(rank).trim());
+        String rankEntry = ChatColor.BLACK.toString();
+        Team rankLine = board.getTeam("nebula_rankline");
+        if (rankLine == null) rankLine = board.registerNewTeam("nebula_rankline");
+        List<String> rankParts = splitLegacyText(rankPrefix(rank).trim(), 48);
+        rankLine.setPrefix(labelColor + "Rank: " + rankParts.get(0));
+        rankLine.setSuffix(rankParts.get(1));
+        if (!rankLine.hasEntry(rankEntry)) rankLine.addEntry(rankEntry);
+        lines.add(rankEntry);
         lines.add(labelColor + "Online: " + accentColor + Bukkit.getOnlinePlayers().size() + "/20");
         lines.add(labelColor + "RAM: " + accentColor + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
         lines.add(labelColor + "World: " + accentColor + worldName);
         lines.add(labelColor + "Playtime: " + accentColor + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
-        lines.add(hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "nebulanetwork");
+        lines.add(animatedPurple("nebulanetwork", animationFrame));
         int score = lines.size();
         for (String line : lines) objective.getScore(line).setScore(score--);
         previousLines.put(id, lines);
         if (player.getScoreboard() != board) player.setScoreboard(board);
+    }
+
+    private String animatedPurple(String text, int frame) {
+        String[] palette = {"B000FF", "D000FF", "F02BFF", "8B35FF", "713BFF", "A52CFF"};
+        StringBuilder out = new StringBuilder();
+        int index = Math.floorMod(frame, palette.length);
+        for (int i = 0; i < text.length(); i++) {
+            String hex = palette[(i + index) % palette.length];
+            out.append("§x");
+            for (char ch : hex.toCharArray()) out.append('§').append(ch);
+            out.append(text.charAt(i));
+        }
+        return out.toString();
+    }
+
+    private List<String> splitLegacyText(String input, int firstLimit) {
+        StringBuilder first = new StringBuilder();
+        StringBuilder second = new StringBuilder();
+        boolean overflow = false;
+        for (int i = 0; i < input.length();) {
+            int tokenLength = 1;
+            if (input.charAt(i) == '§' && i + 1 < input.length()) {
+                tokenLength = input.charAt(i + 1) == 'x' && i + 13 < input.length() ? 14 : 2;
+            }
+            String token = input.substring(i, Math.min(input.length(), i + tokenLength));
+            if (!overflow && first.length() + token.length() <= firstLimit) first.append(token);
+            else { overflow = true; second.append(token); }
+            i += token.length();
+        }
+        if (second.length() > 64) second.setLength(64);
+        return List.of(first.toString(), second.toString());
     }
 
     private ChatColor hudColor(String path, ChatColor fallback) {
