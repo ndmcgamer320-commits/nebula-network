@@ -229,7 +229,7 @@ jobs:
               echo "::error::No stable Minecraft 1.21.11 release was found for $project."
               exit 1
             fi
-            file_url=$(echo "$version" | jq -r '(.files | map(select(.filename | test("Paper"; "i"))) | .[0].url) // empty')
+            file_url=$(echo "$version" | jq -r '(.files | map(select(.filename | endswith(".jar"))) | map(select(.primary == true)) | .[0].url) // (.files | map(select(.filename | endswith(".jar"))) | .[0].url) // empty')
             if [ -z "$file_url" ]; then
               echo "::error::No Paper JAR was listed for $project."
               exit 1
