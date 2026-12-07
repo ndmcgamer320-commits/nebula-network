@@ -76,14 +76,24 @@ public final class NebulaCore extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         for (World loadedWorld : Bukkit.getWorlds()) disableLocatorBar(loadedWorld);
-        // Multiverse-Core creates and manages a dedicated empty lobby world.
+        // Load the saved lobby folder first. A previously created world can exist on
+        // disk without being loaded into Bukkit yet; never recreate it over saved
+        // blocks, NPC chunks or floating TextDisplay entities.
         World lobbyWorld = Bukkit.getWorld("lobby");
-        if (lobbyWorld == null) {
+        File lobbyLevel = new File(getServer().getWorldContainer(), "lobby" + File.separator + "level.dat");
+        if (lobbyWorld == null && lobbyLevel.isFile()) {
+            lobbyWorld = Bukkit.createWorld(new WorldCreator("lobby"));
+            if (lobbyWorld != null) getLogger().info("Loaded the existing saved lobby world from disk.");
+        }
+        if (lobbyWorld == null && !lobbyLevel.isFile()) {
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "mv create lobby normal -g VoidWorldGenerator");
             lobbyWorld = Bukkit.getWorld("lobby");
+            if (lobbyWorld == null) {
+                lobbyWorld = Bukkit.createWorld(new WorldCreator("lobby").generator("VoidWorldGenerator"));
+            }
         }
         if (lobbyWorld == null) {
-            getLogger().severe("Multiverse could not create the void lobby. Check Multiverse-Core and VoidWorldGenerator.");
+            getLogger().severe("The saved lobby could not be loaded. NebulaCore is stopping rather than sending players to a blank default world.");
             Bukkit.getPluginManager().disablePlugin(this);
             return;
         }
