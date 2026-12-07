@@ -65,7 +65,7 @@ jobs:
               if item not in script:
                   raise SystemExit(f"Installer is missing expected entry: {item}")
           for item in (
-              "Citizens-2.0.41-b4119.jar",
+              "Citizens-2.0.43-b4250.jar",
               "LibsDisguises-11.0.18-Github.jar",
               "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103",
               "reuse_valid_jar",
@@ -166,7 +166,7 @@ jobs:
             plugins/WorldEdit.jar \
             plugins/packetevents.jar \
             plugins/AuthMe-6.0.1-Paper.jar \
-            plugins/Citizens-2.0.41.jar \
+            plugins/Citizens-2.0.43.jar \
             plugins/LibsDisguises-11.0.18.jar \
             plugins/xmoney-1.0.1.jar; do
             test -s "$jar"
@@ -174,7 +174,7 @@ jobs:
             echo "Validated $jar"
           done
 
-          unzip -p plugins/Citizens-2.0.41.jar plugin.yml | grep -Fq 'name: Citizens'
+          unzip -p plugins/Citizens-2.0.43.jar plugin.yml | grep -Fq 'name: Citizens'
           unzip -p plugins/LibsDisguises-11.0.18.jar plugin.yml | grep -Fq 'name: LibsDisguises'
           test "$(sha256sum plugins/LibsDisguises-11.0.18.jar | awk '{print $1}')" = "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103"
 
