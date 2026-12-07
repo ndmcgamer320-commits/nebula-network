@@ -20,6 +20,8 @@ mkdir -p "$WORK/world/region" "$WORK/world/playerdata" \
          "$WORK/lobby/region" "$WORK/plugins/NebulaCore" "$WORK/plugins/AuthMe" \
          "$WORK/plugins/VitaminMCP" "$WORK/logs"
 printf 'world fixture\n' > "$WORK/world/level.dat"
+printf 'lobby fixture\n' > "$WORK/lobby/level.dat"
+printf 'lobby region fixture\n' > "$WORK/lobby/region/r.0.0.mca"
 printf 'region fixture\n' > "$WORK/world/region/r.0.0.mca"
 printf 'inventory fixture\n' > "$WORK/world/playerdata/test-uuid.dat"
 printf '{"playtime":123}\n' > "$WORK/world/stats/test-uuid.json"
@@ -91,8 +93,8 @@ git -C "$TAMPER" add server-snapshot/world-paths.txt
 git -C "$TAMPER" commit -m "Test incomplete snapshot without lobby" >/dev/null
 git -C "$TAMPER" push --quiet --force origin server-backup
 
-printf 'cached lobby must survive\\n' > "$WORK/lobby/level.dat"
-printf 'cached rank settings must survive\\n' > "$WORK/plugins/NebulaCore/settings.yml"
+printf 'cached lobby must survive\n' > "$WORK/lobby/level.dat"
+printf 'cached rank settings must survive\n' > "$WORK/plugins/NebulaCore/settings.yml"
 (
   cd "$WORK"
   export RUNNER_TEMP="$RUNNER_TEMP_DIR"
