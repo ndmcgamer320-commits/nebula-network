@@ -87,7 +87,10 @@ commands:
     usage: /dineth1124
   duel:
     description: Challenge players, queue, practice the bot or edit your kit.
-    usage: /duel [queue|bot|edit|leave]
+    usage: /duel [queue [mode]|bot|edit [mode]|leave]
+  add:
+    description: Add a custom duel mode using the held item as its menu icon.
+    usage: /add <kitname>
 
   nbanti:
     description: Manage GrimAC exemptions for online players.
