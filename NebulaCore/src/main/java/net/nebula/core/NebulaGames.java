@@ -817,6 +817,19 @@ public final class NebulaGames implements Listener {
             player.sendMessage(PREFIX + ChatColor.RED + "That kit slot is empty. Add an item first.");
             openKitEditorForMode(player, mode); return;
         }
+        Set<org.bukkit.enchantments.Enchantment> protectionFamily = Set.of(
+                org.bukkit.enchantments.Enchantment.PROTECTION,
+                org.bukkit.enchantments.Enchantment.BLAST_PROTECTION,
+                org.bukkit.enchantments.Enchantment.FIRE_PROTECTION,
+                org.bukkit.enchantments.Enchantment.PROJECTILE_PROTECTION);
+        String materialName = item.getType().name();
+        boolean armorPiece = materialName.endsWith("_HELMET") || materialName.endsWith("_CHESTPLATE")
+                || materialName.endsWith("_LEGGINGS") || materialName.endsWith("_BOOTS");
+        if (armorPiece && protectionFamily.contains(enchantment)) {
+            for (org.bukkit.enchantments.Enchantment existing : protectionFamily) {
+                if (!existing.equals(enchantment)) item.removeEnchantment(existing);
+            }
+        }
         item.addUnsafeEnchantment(enchantment, enchantment.getMaxLevel());
         kit[slot] = item;
         persistKitForMode(player, mode, kit);
@@ -1338,6 +1351,20 @@ public final class NebulaGames implements Listener {
                 if (slot < 36 || (slot >= 45 && slot <= 49)) selectedKitSlots.put(player.getUniqueId(), slot < 36 ? slot : (slot == 49 ? 40 : 36 + slot - 45));
             }
             event.setCancelled(false);
+        }
+    }
+
+    @EventHandler
+    public void onKitEditorDrag(InventoryDragEvent event) {
+        String title = event.getView().getTitle();
+        boolean editor = title.equals(EDIT_MENU) || title.equals(MACE_MENU) || title.startsWith("Kit: ");
+        if (!editor) return;
+        int topSize = event.getView().getTopInventory().getSize();
+        for (int rawSlot : event.getRawSlots()) {
+            if (rawSlot >= topSize || (rawSlot >= 50 && rawSlot <= 53)) {
+                event.setCancelled(true);
+                return;
+            }
         }
     }
 
