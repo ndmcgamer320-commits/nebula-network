@@ -170,15 +170,35 @@ jobs:
             plugins/LibsDisguises-11.0.18.jar \
             plugins/xmoney-1.0.1.jar; do
             test -s "$jar"
-            unzip -tq "$jar" >/dev/null
+            jar tf "$jar" >/dev/null
             echo "Validated $jar"
           done
 
-          unzip -p plugins/packetevents.jar plugin.yml | grep -Fq 'name: packetevents'
-          test "$(sha256sum plugins/packetevents.jar | awk '{print $1}')" = "060087c58ec268eae7dd0eb1f17ac3bea1eaadda1693414141ff64e506091bd7"
-          unzip -p plugins/Citizens-2.0.43.jar plugin.yml | grep -Fq 'name: Citizens'
-          unzip -p plugins/LibsDisguises-11.0.18.jar plugin.yml | grep -Fq 'name: LibsDisguises'
-          test "$(sha256sum plugins/LibsDisguises-11.0.18.jar | awk '{print $1}')" = "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103"
+          python3 - <<'PY'
+          import hashlib, zipfile
+          checks = {
+              "plugins/packetevents.jar": ("packetevents", "2.14.0", "060087c58ec268eae7dd0eb1f17ac3bea1eaadda1693414141ff64e506091bd7"),
+              "plugins/Citizens-2.0.43.jar": ("Citizens", "2.0.43", ""),
+              "plugins/LibsDisguises-11.0.18.jar": ("LibsDisguises", "11.0.18", "6ca1c91d4f62078594a787b001a5d6807cfadb0f56797be145a952bb4df48103"),
+          }
+          for path, (name, version, expected_hash) in checks.items():
+              with zipfile.ZipFile(path) as archive:
+                  bad = archive.testzip()
+                  if bad:
+                      raise SystemExit(f"{path} failed CRC check at {bad}")
+                  metadata = archive.read("plugin.yml").decode("utf-8")
+              fields = {}
+              for line in metadata.splitlines():
+                  if ":" in line and not line.lstrip().startswith("#"):
+                      key, value = line.split(":", 1)
+                      if key.strip() in ("name", "version"):
+                          fields[key.strip()] = value.strip().strip("'\\\"")
+              if fields.get("name") != name or not fields.get("version", "").startswith(version):
+                  raise SystemExit(f"{path} metadata mismatch: {fields}")
+              if expected_hash and hashlib.sha256(open(path, "rb").read()).hexdigest() != expected_hash:
+                  raise SystemExit(f"{path} SHA-256 mismatch")
+          print("PacketEvents, Citizens and LibsDisguises metadata, CRCs and hashes passed.")
+          PY
 
           grep -q 'enabled: false' plugins/xMoney/config.yml
           grep -q 'aliases: \[\]' plugins/xMoney/config.yml
