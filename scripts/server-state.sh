@@ -90,6 +90,19 @@ restore_snapshot() {
     exit 1
   fi
 
+  # The dedicated lobby is a required part of every usable Nebula snapshot.
+  # Run #64 published only three vanilla worlds after its cache path changed;
+  # ignore that incomplete snapshot and keep the restored Actions cache intact.
+  if ! grep -Fxq "lobby" "$snapshot_dir/world-paths.txt"; then
+    if [ -s "lobby/level.dat" ]; then
+      echo "::warning::Snapshot does not contain the lobby. Keeping the previously restored lobby, worlds, plugin settings and rank data."
+      remove_unshareable_files
+      return 0
+    fi
+    echo "::error::Snapshot does not contain the lobby and no cached lobby is available. Refusing to start with a regenerated world."
+    exit 1
+  fi
+
   local part_files=()
   mapfile -t part_files < <(find "$snapshot_dir" -maxdepth 1 -type f -name 'state.tar.gz.part-*' -print | LC_ALL=C sort)
   if [ "${#part_files[@]}" -eq 0 ]; then
@@ -113,17 +126,29 @@ restore_snapshot() {
     exit 1
   fi
 
-  # The branch is authoritative. Clear cached dynamic data first so files
-  # removed in a newer snapshot cannot silently reappear from an older cache.
+  # Validate every manifest entry before deleting any restored cache data.
   local dir
   while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if ! grep -Fxq "$dir/level.dat" "$RESTORE_DIR/archive-paths.txt"; then
+      echo "::error::Snapshot manifest lists $dir but its level.dat is absent from the archive. Preserving the restored cache."
+      exit 1
+    fi
+  done < "$snapshot_dir/world-paths.txt"
+  if ! grep -Eq '^plugins/' "$RESTORE_DIR/archive-paths.txt"; then
+    echo "::error::Snapshot archive has no plugins directory. Preserving the restored cache."
+    exit 1
+  fi
+  if ! grep -Fxq "paper.jar" "$RESTORE_DIR/archive-paths.txt"; then
+    echo "::error::Snapshot archive has no Paper server JAR. Preserving the restored cache."
+    exit 1
+  fi
+
+  # Replace only worlds explicitly included in this verified snapshot.
+  # Cached extra/custom worlds omitted from the manifest are left untouched.
+  while IFS= read -r dir; do
     [ -n "$dir" ] && rm -rf -- "$dir"
-  done < <(world_dirs)
-  for dir in world world_nether world_the_end lobby survival_1 survival_2 \
-             bedwars_1 bedwars_2 pillars_1 pillars_2 duel_arena mob_hunt \
-             mob_hunt_practice; do
-    rm -rf -- "$dir"
-  done
+  done < "$snapshot_dir/world-paths.txt"
   rm -rf plugins
   rm -f paper.jar ops.json usercache.json whitelist.json banned-players.json banned-ips.json
 
@@ -177,6 +202,10 @@ backup_snapshot() {
   mapfile -t world_dirs_now < <(world_dirs)
   if [ "${#world_dirs_now[@]}" -eq 0 ]; then
     echo "::error::No world containing level.dat was found after shutdown. Snapshot rejected."
+    exit 1
+  fi
+  if ! printf '%s\\n' "${world_dirs_now[@]}" | grep -Fxq "lobby"; then
+    echo "::error::The persistent lobby world is missing. Snapshot rejected; the previous good snapshot will be preserved."
     exit 1
   fi
   if [ ! -d plugins ]; then
