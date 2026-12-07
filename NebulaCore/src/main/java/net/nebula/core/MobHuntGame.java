@@ -724,14 +724,56 @@ public final class MobHuntGame implements Listener {
                     player.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, ROUND_SECONDS * 20, 0, false, false, true));
             case "WITHER_SKELETON", "STRIDER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
+            case "WITCH" -> giveWitchPotions(player);
             default -> { }
         }
+    }
+
+    private void clearWitchPotions(Player player) {
+        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
+            ItemStack item = player.getInventory().getItem(slot);
+            if (item == null || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) continue;
+            String name = ChatColor.stripColor(item.getItemMeta().getDisplayName());
+            if (name != null && name.startsWith("Witch's ")) player.getInventory().setItem(slot, null);
+        }
+    }
+
+    private ItemStack witchPotion(PotionEffectType effect, int duration, int amplifier, String name) {
+        ItemStack potion = new ItemStack(Material.SPLASH_POTION);
+        PotionMeta meta = (PotionMeta) potion.getItemMeta();
+        meta.addCustomEffect(new PotionEffect(effect, duration, amplifier, false, true, true), true);
+        meta.setDisplayName(ChatColor.DARK_PURPLE + "Witch's " + name);
+        meta.setLore(List.of(ChatColor.GRAY + "Splash potion • Use against the hunter"));
+        potion.setItemMeta(meta);
+        return potion;
+    }
+
+    /** Fill every spare inventory slot with witch combat potions. */
+    private void giveWitchPotions(Player player) {
+        clearWitchPotions(player);
+        ItemStack[] potions = {
+                witchPotion(PotionEffectType.POISON, 240, 0, "Poison"),
+                witchPotion(PotionEffectType.SLOWNESS, 200, 1, "Slowness"),
+                witchPotion(PotionEffectType.WEAKNESS, 240, 0, "Weakness"),
+                witchPotion(PotionEffectType.INSTANT_DAMAGE, 1, 0, "Harming")
+        };
+        int index = 0;
+        for (int slot = 1; slot < player.getInventory().getSize(); slot++) {
+            // Keep the ability/pearl/food slots intact in both live matches and practice.
+            if (slot == 7 || slot == 8) continue;
+            if (player.getInventory().getItem(slot) == null
+                    || player.getInventory().getItem(slot).getType().isAir()) {
+                player.getInventory().setItem(slot, potions[index++ % potions.length].clone());
+            }
+        }
+        player.updateInventory();
     }
 
     private void assignMob(Match active, Player player, String mob) {
         active.mobPickPending.remove(player.getUniqueId());
         active.mobForms.put(player.getUniqueId(), mob);
         active.hiderHits.remove(player.getUniqueId());
+        clearWitchPotions(player);
         applyDisguise(player, mob);
         applyMobAbility(player, mob);
         player.sendTitle(ChatColor.GREEN + "MOB SELECTED", ChatColor.GRAY + pretty(mob), 3, 30, 8);
@@ -770,6 +812,8 @@ public final class MobHuntGame implements Listener {
             case "TURTLE" -> "Water breathing • defensive trait";
             case "FOX" -> "Fast movement • pounce";
             case "WARDEN" -> "Dark vision • sonic pulse";
+            case "WITCH" -> "Carries a full inventory of poison, slowness, weakness and harming splash potions";
+            case "ENDERMAN" -> "Short-range safe teleport";
             default -> "Unique mob trait and special ability";
         };
     }
@@ -877,8 +921,9 @@ public final class MobHuntGame implements Listener {
             case "WARDEN" -> "Sonic Boom";
             case "CREEPER" -> "Creeper Explosion";
             case "GHAST" -> "Fireball";
-            case "BEE" -> "Sting";
+            case "BEE" -> "Poison Sting";
             case "BLAZE" -> "Fireball";
+            case "WITCH" -> "Potion Restock";
             default -> "No active ability (vanilla trait only)";
         };
     }
@@ -887,6 +932,7 @@ public final class MobHuntGame implements Listener {
             case "WARDEN", "GHAST", "CREEPER" -> 15000L;
             case "ENDERMAN" -> 12000L;
             case "BEE", "BLAZE" -> 10000L;
+            case "WITCH" -> 30000L;
             default -> 0L;
         };
     }
@@ -951,6 +997,21 @@ public final class MobHuntGame implements Listener {
         practiceWorld.getWorldBorder().setSize(64.0);
     }
 
+    private Location safePracticeSpawn() {
+        practiceWorld.getChunkAt(0, 0).load(true);
+        int y = Math.max(80, practiceWorld.getMinHeight() + 10);
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                practiceWorld.getBlockAt(x, y - 1, z).setType(Material.SMOOTH_STONE, false);
+                for (int dy = 0; dy < 4; dy++) {
+                    practiceWorld.getBlockAt(x, y + dy, z).setType(Material.AIR, false);
+                }
+            }
+        }
+        practiceWorld.setSpawnLocation(0, y, 0);
+        return new Location(practiceWorld, 0.5, y, 0.5);
+    }
+
     private void startPractice(Player player) {
         if (practiceWorld == null) {
             player.sendMessage(PREFIX + ChatColor.RED + "Practice world is unavailable.");
@@ -971,7 +1032,9 @@ public final class MobHuntGame implements Listener {
         session.aliveHiders.add(id);
         practiceSessions.put(id, session);
         player.closeInventory();
-        player.teleport(new Location(practiceWorld, 0.5, practiceWorld.getSpawnLocation().getY(), 0.5));
+        Location safePracticeSpawn = safePracticeSpawn();
+        player.teleport(safePracticeSpawn);
+        player.setFallDistance(0f);
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
         player.setGameMode(GameMode.SURVIVAL);
@@ -1003,7 +1066,7 @@ public final class MobHuntGame implements Listener {
     private void openPracticeGuide(Player player) {
         Inventory inv = Bukkit.createInventory(null, 27, ChatColor.DARK_PURPLE + "Mob Hunt Practice");
         inv.setItem(11, named(Material.SPAWNER, ChatColor.GREEN + "Ability Training", "Use /mobhunt join to enter a live test match.", "Abilities are available to hiders during a round.", "Use /mobhunt settings to customize effects."));
-        inv.setItem(15, named(Material.BOOK, ChatColor.AQUA + "Vanilla Mob Traits", "Wither Skeleton: hits apply Wither", "Bee: flight and poison sting • Cave Spider: poison", "Spider: wall climbing • Stray: slowness on hit", "Husk: hunger on hit • Shulker: levitation on hit", "Villager: no special power"));
+        inv.setItem(15, named(Material.BOOK, ChatColor.AQUA + "Vanilla Mob Traits", "Wither Skeleton: hits apply Wither", "Bee: flight and poison sting • Cave Spider: poison", "Enderman: short-range teleport", "Witch: full inventory of splash potions", "Spider: wall climbing • Stray: slowness on hit", "Husk: hunger on hit • Shulker: levitation on hit", "Villager: no special power"));
         player.openInventory(inv);
     }
 
@@ -1113,6 +1176,10 @@ public final class MobHuntGame implements Listener {
                 fireball.setIsIncendiary(false);
                 fireball.setYield(0f);
                 player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ENTITY_BLAZE_SHOOT, 1f, 1f);
+            }
+            case "WITCH" -> {
+                giveWitchPotions(player);
+                player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Your witch potion inventory has been replenished.");
             }
             default -> {
                 player.sendMessage(PREFIX + ChatColor.GRAY + "This mob has no special active ability in vanilla Minecraft.");
@@ -1567,71 +1634,58 @@ public final class MobHuntGame implements Listener {
         }
     }
 
-    @EventHandler
-    public void onNoDamage(EntityDamageEvent event) {
-        if (!(event.getEntity() instanceof Player victim)) return;
+    /**
+     * Mob Hunt uses real Minecraft combat. The hunter can damage living hiders,
+     * and hiders can damage the hunter with fists, weapons and projectiles.
+     * Only friendly-fire and attacks from eliminated players are blocked.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMobHuntCombatDamage(EntityDamageByEntityEvent event) {
         Match active = match;
-        if (active == null || !active.players.contains(victim.getUniqueId())) return;
-        if (event instanceof EntityDamageByEntityEvent byEntity) {
-            Player attacker = null;
-            if (byEntity.getDamager() instanceof Player p) attacker = p;
-            else if (byEntity.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player p) attacker = p;
-            if (attacker != null && active.players.contains(attacker.getUniqueId())
-                    && (active.aliveHiders.contains(attacker.getUniqueId()) || attacker.getUniqueId().equals(active.hunter))
-                    && (active.aliveHiders.contains(victim.getUniqueId()) || victim.getUniqueId().equals(active.hunter))
-                    && (attacker.getUniqueId().equals(active.hunter) != victim.getUniqueId().equals(active.hunter))) {
-                if (attacker.getUniqueId().equals(victim.getUniqueId())) {
-                    event.setCancelled(true);
-                    return;
-                }
-                if (active.aliveHiders.contains(attacker.getUniqueId())
-                        && victim.getUniqueId().equals(active.hunter)) {
-                    applyVanillaMobHit(attacker, victim, active.mobForms.getOrDefault(attacker.getUniqueId(), "PIG"));
-                    event.setCancelled(true);
-                }
-                return;
-            }
-        }
-        event.setCancelled(true);
-    }
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void onHunterHitHider(EntityDamageByEntityEvent event) {
-        Match active = match;
-        if (active == null || active.ending || active.roundEnded) return;
+        if (active == null || active.ending || active.roundEnded
+                || !(event.getEntity() instanceof Player victim)) return;
+
         Player attacker = null;
         if (event.getDamager() instanceof Player player) attacker = player;
-        else if (event.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) attacker = shooter;
-        if (attacker == null || !attacker.getUniqueId().equals(active.hunter)
-                || !(event.getEntity() instanceof Player hider)
-                || !active.aliveHiders.contains(hider.getUniqueId())) return;
-        event.setCancelled(true);
-        UUID hiderId = hider.getUniqueId();
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (match != active || active.ending || active.roundEnded || !active.aliveHiders.contains(hiderId)) return;
-            // Warden forms take two tags, reflecting their tougher vanilla identity.
-            if ("WARDEN".equals(active.mobForms.getOrDefault(hiderId, "PIG"))) {
-                int hits = active.hiderHits.merge(hiderId, 1, Integer::sum);
-                if (hits < 2) {
-                    hider.sendTitle(ChatColor.DARK_AQUA + "WARDEN RESISTED", ChatColor.GRAY + "One more tag will find you", 2, 25, 5);
-                    hider.sendMessage(PREFIX + ChatColor.AQUA + "Your Warden form absorbed the first hunter hit!");
-                    hider.getWorld().playSound(hider.getLocation(), org.bukkit.Sound.ENTITY_WARDEN_HURT, 0.8f, 1.2f);
-                    return;
-                }
+        else if (event.getDamager() instanceof Projectile projectile
+                && projectile.getShooter() instanceof Player shooter) attacker = shooter;
+        if (attacker == null || attacker.getUniqueId().equals(victim.getUniqueId())) return;
+
+        UUID attackerId = attacker.getUniqueId();
+        UUID victimId = victim.getUniqueId();
+        if (!active.players.contains(attackerId) || !active.players.contains(victimId)) return;
+
+        boolean hunterAttackingHider = attackerId.equals(active.hunter)
+                && active.aliveHiders.contains(victimId);
+        boolean hiderAttackingHunter = active.aliveHiders.contains(attackerId)
+                && victimId.equals(active.hunter);
+
+        if (hiderAttackingHunter) {
+            applyVanillaMobHit(attacker, victim, active.mobForms.getOrDefault(attackerId, "PIG"));
+            return; // Keep the normal vanilla damage value.
+        }
+        if (!hunterAttackingHider) {
+            event.setCancelled(true); // No friendly fire or attacks by eliminated players.
+        }
+        // Hunter-to-hider hits are intentionally left uncancelled so armor,
+        // weapon enchantments, knockback and normal health damage all work.
+    }
+
+    /**
+     * Witch splash potions are combat items. During a match, let them affect
+     * only the opposing hunter; they must not poison or harm other hiders.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onWitchPotionSplash(org.bukkit.event.entity.PotionSplashEvent event) {
+        Match active = match;
+        if (active == null || active.ending || active.roundEnded) return;
+        if (!(event.getPotion().getShooter() instanceof Player thrower)
+                || !active.aliveHiders.contains(thrower.getUniqueId())) return;
+        for (Entity affected : event.getAffectedEntities()) {
+            if (!(affected instanceof Player target) || !target.getUniqueId().equals(active.hunter)) {
+                event.setIntensity(affected, 0.0);
             }
-            active.aliveHiders.remove(hiderId);
-            active.tagged.add(hiderId);
-            incrementStat(active.hunter, "eliminations", 1);
-            DisguiseAPI.undisguiseToAll(hider);
-            for (PotionEffect effect : hider.getActivePotionEffects()) hider.removePotionEffect(effect.getType());
-            hider.setAllowFlight(false);
-            hider.setFlying(false);
-            hider.setWalkSpeed(0.2f);
-            hider.setGameMode(GameMode.SPECTATOR);
-            hider.sendTitle(ChatColor.RED + "FOUND!", ChatColor.GRAY + "You are now spectating", 5, 35, 10);
-            broadcastToMatch(active, ChatColor.GOLD + hider.getName() + ChatColor.GRAY + " was found by the hunter!");
-            updateLastHiderMode(active);
-            if (active.aliveHiders.isEmpty()) endRound(active, true);
-        });
+        }
     }
 
     private void applyVanillaMobHit(Player mobPlayer, Player target, String mob) {
