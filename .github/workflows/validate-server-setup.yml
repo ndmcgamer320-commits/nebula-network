@@ -93,6 +93,12 @@ jobs:
                   raise SystemExit(f"Rank/ops management validation failed: missing {item}")
 
           admin_tools_source = Path("NebulaCore/src/main/java/net/nebula/core/NebulaAdminTools.java").read_text(encoding="utf-8")
+          hud_source = Path("NebulaCore/src/main/java/net/nebula/core/NebulaHud.java").read_text(encoding="utf-8")
+          for item in ("nebula menu", "menu", "leaderboard", "settings",
+                       "foundActions", "existing.getId()"):
+              if item not in hud_source:
+                  raise SystemExit(f"Legacy lobby NPC compatibility is missing: {item}")
+
           for item in (
               "openRankSelectMenu", "openRankCommandMenu", "openOpsList",
               "openAddOpsMenu", "getOperators()", "setOp(add)",
