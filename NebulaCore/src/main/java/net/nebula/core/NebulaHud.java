@@ -420,17 +420,14 @@ public final class NebulaHud implements Listener {
     }
 
     private void updateNameTagTeams(Scoreboard board) {
-        Map<String, Team> teams = new HashMap<>();
         for (Player online : Bukkit.getOnlinePlayers()) {
             String rank = getRank(online);
             String role = plugin.getConfig().getString("mobhunt.active-role." + online.getUniqueId(), "");
             String key = "nebula_r" + Integer.toHexString((rank + "|" + role).hashCode());
-            Team team = teams.get(key);
-            if (team == null) {
-                team = board.getTeam(key);
-                if (team == null) team = board.registerNewTeam(key);
-                teams.put(key, team);
-            }
+            Team team = board.getTeam(key);
+            if (team == null) team = board.registerNewTeam(key);
+            Team current = board.getEntryTeam(online.getName());
+            if (current != null && !current.getName().equals(key)) current.removeEntry(online.getName());
             String prefix = mobHuntRolePrefix(online) + rankPrefix(rank);
             if (prefix.length() > 64) prefix = prefix.substring(0, 64);
             team.setPrefix(prefix);
