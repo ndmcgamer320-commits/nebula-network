@@ -232,4 +232,20 @@ jobs:
           echo "All required plugin archives, pinned release metadata, xMoney config and DonutSell command changes passed."
 
       - name: Compile NebulaCore
-        run: mvn -B -f NebulaCore/pom.xml clean package
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Avoid the clean plugin's extra Maven Central lookup; this runner
+          # starts from a fresh checkout, so package compiles every source file.
+          for attempt in 1 2 3; do
+            if mvn -B -f NebulaCore/pom.xml package; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::NebulaCore package failed after 3 attempts."
+              exit 1
+            fi
+            echo "Maven Central/build dependency request failed (attempt $attempt/3); retrying in 15 seconds..."
+            sleep 15
+          done
+          test -s NebulaCore/target/NebulaCore-1.0.0.jar
