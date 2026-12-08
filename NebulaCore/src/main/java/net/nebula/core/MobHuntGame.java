@@ -252,16 +252,6 @@ public final class MobHuntGame implements Listener {
         }
     }
 
-    private int mobHideSeconds() { return Math.max(5, Math.min(120, plugin.getConfig().getInt("mobhunt.hide-seconds", HUNTER_HIDE_SECONDS))); }
-    private int mobRoundSeconds() { return Math.max(60, Math.min(900, plugin.getConfig().getInt("mobhunt.round-seconds", ROUND_SECONDS))); }
-    private int mobPickSeconds() { return Math.max(5, Math.min(60, plugin.getConfig().getInt("mobhunt.pick-seconds", MOB_PICK_SECONDS))); }
-    private int hunterLives() { return Math.max(1, Math.min(10, plugin.getConfig().getInt("mobhunt.hunter-lives", HUNTER_LIVES))); }
-    private int flyHighLimit() { return Math.max(5, Math.min(100, plugin.getConfig().getInt("mobhunt.fly-high-limit", CAMP_HIGH_LIMIT))); }
-    private boolean abilitiesEnabled(String mob) {
-        if (!plugin.getConfig().getBoolean("mobhunt.abilities-enabled", true)) return false;
-        return plugin.getConfig().getStringList("mobhunt.disabled-abilities").stream().noneMatch(v -> v.equalsIgnoreCase(mob));
-    }
-
     private List<String> allMobTypes() {
         LinkedHashSet<String> all = new LinkedHashSet<>();
         for (String candidate : MOB_TYPES) { try { EntityType.valueOf(candidate); DisguiseType.valueOf(candidate); all.add(candidate); } catch (IllegalArgumentException ignored) { } }
