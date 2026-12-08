@@ -97,17 +97,73 @@ jobs:
       - name: Record restored-world baseline
         run: bash scripts/server-state.sh baseline
 
-      - name: Verify committed EULA and tunnel secret
+      - name: Verify EULA and prepare the saved Playit agent key
         env:
           PLAYIT_SECRET: ${{ secrets.PLAYIT_SECRET }}
+          GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
         run: |
+          set -euo pipefail
           if [ ! -f eula.txt ] || ! grep -qx 'eula=true' eula.txt; then
             echo "::error::Read the Minecraft EULA and commit eula.txt containing eula=true."
             exit 1
           fi
-          if [ -z "$PLAYIT_SECRET" ]; then
-            echo "::error::Add PLAYIT_SECRET under Settings > Secrets and variables > Actions."
-            exit 1
+
+          # Reuse the repository key on every run. Only claim a replacement when no key is saved.
+          if [ -n "${PLAYIT_SECRET:-}" ]; then
+            echo "::add-mask::$PLAYIT_SECRET"
+            printf 'PLAYIT_SECRET=%s\n' "$PLAYIT_SECRET" >> "$GITHUB_ENV"
+            echo "A saved Playit agent key was found; reusing it. No claim link is needed."
+          else
+            echo "No PLAYIT_SECRET is saved. A new Playit agent must be claimed."
+            if [ -z "${GH_SECRETS_TOKEN:-}" ]; then
+              echo "::error::GH_SECRETS_TOKEN is missing. Add a GitHub token with repository Actions secrets read/write permission."
+              exit 1
+            fi
+
+            sudo apt-get update
+            sudo apt-get install -y curl
+            curl -fL --retry 3 \
+              "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.0/playit-cli-linux-amd64" \
+              -o /tmp/playit-cli
+            chmod +x /tmp/playit-cli
+
+            CLAIM_CODE=$(/tmp/playit-cli claim generate)
+            CLAIM_URL=$(/tmp/playit-cli claim url "$CLAIM_CODE")
+            echo "::notice title=Playit claim required::$CLAIM_URL"
+            {
+              echo "## Playit agent approval required"
+              echo
+              echo "Open this link and approve the new agent:"
+              echo
+              echo "$CLAIM_URL"
+              echo
+              echo "Keep this workflow running while you approve it."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Playit claim link: $CLAIM_URL"
+            echo "Waiting up to 15 minutes for approval..."
+
+            set +e
+            CLAIM_OUTPUT=$(timeout 900s /tmp/playit-cli claim exchange "$CLAIM_CODE" --wait 0 2>&1)
+            CLAIM_STATUS=$?
+            set -e
+            if [ "$CLAIM_STATUS" -ne 0 ]; then
+              echo "$CLAIM_OUTPUT" | tail -n 30
+              echo "::error::Playit approval did not complete. Re-run the workflow and open the claim link promptly."
+              exit 1
+            fi
+
+            PLAYIT_SECRET=$(printf '%s\n' "$CLAIM_OUTPUT" | sed -E 's/\x1B\[[0-9;?]*[ -/]*[@-~]//g' | tr '\r' '\n' | grep -Eo '[A-Za-z0-9._~+/=-]{32,}' | tail -n 1 || true)
+            unset CLAIM_OUTPUT
+            if ! [[ "$PLAYIT_SECRET" =~ ^[A-Za-z0-9._~+/=-]{32,}$ ]]; then
+              echo "::error::Playit did not return a valid single-line agent key."
+              exit 1
+            fi
+
+            echo "::add-mask::$PLAYIT_SECRET"
+            GH_TOKEN="$GH_SECRETS_TOKEN" gh secret set PLAYIT_SECRET --repo "$GITHUB_REPOSITORY" --body "$PLAYIT_SECRET"
+            printf 'PLAYIT_SECRET=%s\n' "$PLAYIT_SECRET" >> "$GITHUB_ENV"
+            unset PLAYIT_SECRET GH_SECRETS_TOKEN
+            echo "New Playit agent key saved to repository Actions secrets."
           fi
 
       - name: Set up Java 21
@@ -468,27 +524,42 @@ jobs:
             echo "Simple Voice Chat will generate its default configuration on first startup."
           fi
 
-      - name: Start Playit tunnel
+      - name: Start Playit tunnel and wait until connected
         env:
-          SECRET_KEY: ${{ secrets.PLAYIT_SECRET }}
+          SECRET_KEY: ${{ env.PLAYIT_SECRET }}
         run: |
+          set -euo pipefail
+          docker rm -f playit >/dev/null 2>&1 || true
           docker run -d --name playit --network host \
             -e SECRET_KEY="$SECRET_KEY" \
             ghcr.io/playit-cloud/playit-agent:1.0
 
-          echo "Waiting for the Playit agent to initialize..."
-          sleep 20
+          echo "Waiting for Playit to connect and load the existing tunnel..."
+          CONNECTED=0
+          for attempt in $(seq 1 24); do
+            if [ "$(docker inspect -f '{{.State.Running}}' playit 2>/dev/null || true)" != "true" ]; then
+              echo "::error::The Playit agent container stopped before connecting."
+              docker logs --tail 100 playit || true
+              exit 1
+            fi
+
+            if docker logs playit 2>&1 | grep -Eiq 'playit tunnel state updated.*tunnel_count=[1-9][0-9]*.*account_status="verified"'; then
+              CONNECTED=1
+              break
+            fi
+            sleep 5
+          done
 
           echo "=== Playit container status ==="
           docker ps -a --filter name=playit
-
           echo "=== Playit agent logs ==="
           docker logs --tail 100 playit
 
-          if [ "$(docker inspect -f '{{.State.Running}}' playit 2>/dev/null)" != "true" ]; then
-            echo "::error::The Playit agent container stopped. See the logs above."
+          if [ "$CONNECTED" -ne 1 ]; then
+            echo "::error::Playit did not confirm a verified connection with at least one active tunnel within 120 seconds. Minecraft will not start until the tunnel is ready."
             exit 1
           fi
+          echo "Playit is connected and has loaded at least one active tunnel. Minecraft can now start."
 
       - name: Preserve existing Mob Hunt world
         run: |
