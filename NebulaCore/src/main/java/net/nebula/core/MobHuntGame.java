@@ -731,7 +731,7 @@ public final class MobHuntGame implements Listener {
                     currentHunter.setAllowFlight(false);
                     currentHunter.removePotionEffect(PotionEffectType.DARKNESS);
                     Set<Material> chosenTools = active.selectedTools.computeIfAbsent(active.hunter, ignored -> EnumSet.noneOf(Material.class));
-                    for (Material fallback : HUNTER_TOOLS) {
+                    for (Material fallback : hunterTools()) {
                         if (chosenTools.size() >= 2) break;
                         if (chosenTools.add(fallback)) currentHunter.getInventory().addItem(createHunterTool(fallback));
                     }
@@ -819,8 +819,8 @@ public final class MobHuntGame implements Listener {
 
     private void openHunterTools(Player player) {
         Inventory inv = Bukkit.createInventory(null, 54, PICK_TITLE);
-        for (int i = 0; i < HUNTER_TOOLS.size(); i++) {
-            Material material = HUNTER_TOOLS.get(i);
+        for (int i = 0; i < hunterTools().size(); i++) {
+            Material material = hunterTools().get(i);
             inv.setItem(i, createHunterTool(material));
         }
         inv.setItem(49, named(Material.LIME_DYE, ChatColor.GREEN + "Pick 2 tools",
@@ -893,7 +893,7 @@ public final class MobHuntGame implements Listener {
         Match active = match;
         if (active == null || !player.getUniqueId().equals(active.hunter)) return;
         ItemStack clicked = event.getCurrentItem();
-        if (clicked == null || clicked.getType().isAir() || !HUNTER_TOOLS.contains(clicked.getType())) return;
+        if (clicked == null || clicked.getType().isAir() || !hunterTools().contains(clicked.getType())) return;
         Set<Material> selected = active.selectedTools.computeIfAbsent(player.getUniqueId(),
                 ignored -> EnumSet.noneOf(Material.class));
         Material choice = clicked.getType();
