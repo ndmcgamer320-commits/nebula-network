@@ -76,6 +76,9 @@ commands:
   mobdisable:
     description: Toggle Mob Hunt mobs on or off (admins only).
     usage: /mobdisable <mob|list>
+  adminmobhunt:
+    description: Configure Mob Hunt timers, abilities, mobs and utility items.
+    usage: /adminmobhunt <help|status|set|ability|mob|item>
   scoreboard:
     description: Open the admin scoreboard editor.
     usage: /scoreboard edit
