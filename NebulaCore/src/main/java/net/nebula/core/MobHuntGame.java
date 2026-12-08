@@ -105,20 +105,17 @@ public final class MobHuntGame implements Listener {
     private static final String STATS_TITLE = ChatColor.DARK_GREEN + "Mob Hunt Statistics";
     private static final int HUNTER_HIDE_SECONDS = 30;
     private static final List<String> MOB_TYPES = List.of(
+            // One entry per base mob; no fish and no duplicate zombie/skeleton variants.
             "PIG", "COW", "SHEEP", "CHICKEN", "WOLF", "CAT", "FOX", "RABBIT", "VILLAGER",
             "IRON_GOLEM", "SNOW_GOLEM", "HORSE", "DONKEY", "MULE", "LLAMA", "POLAR_BEAR",
-            "OCELOT", "MOOSHROOM", "SPIDER", "CAVE_SPIDER", "ENDERMAN",
-            "CREEPER", "ZOMBIE", "HUSK", "DROWNED", "SKELETON", "STRAY", "SLIME",
-            "MAGMA_CUBE", "GHAST", "WARDEN", "GOAT", "PANDA", "BEE", "FROG", "TURTLE",
+            "OCELOT", "MOOSHROOM", "SPIDER", "ENDERMAN", "CREEPER", "ZOMBIE", "SKELETON",
+            "SLIME", "MAGMA_CUBE", "GHAST", "WARDEN", "GOAT", "PANDA", "BEE", "FROG", "TURTLE",
             "AXOLOTL", "CAMEL", "SNIFFER", "ALLAY", "ARMADILLO", "BLAZE", "PHANTOM",
-            "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN",
-            "HOGLIN", "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "BOGGED",
-            "WANDERING_TRADER", "WITCH", "RAVAGER", "VEX", "ZOMBIFIED_PIGLIN",
-            "PIGLIN_BRUTE",
-            "BAT", "PARROT", "SILVERFISH", "ENDERMITE", "COD", "SALMON",
-            "PUFFERFISH", "TROPICAL_FISH", "SQUID", "GLOW_SQUID", "GUARDIAN",
-            "ELDER_GUARDIAN", "ZOMBIE_HORSE", "HAPPY_GHAST",
-            "NAUTILUS", "ZOMBIE_NAUTILUS", "CAMEL_HUSK", "PARCHED"
+            "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN", "HOGLIN",
+            "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "WITCH", "RAVAGER", "VEX",
+            "ZOMBIFIED_PIGLIN", "BAT", "SILVERFISH", "ENDERMITE", "SQUID", "GLOW_SQUID",
+            "GUARDIAN", "HAPPY_GHAST", "NAUTILUS", "WANDERING_TRADER", "WITHER",
+            "ENDER_DRAGON", "ZOGLIN", "TADPOLE", "ILLUSIONER"
     );
     private static final List<Material> DEFAULT_HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
@@ -930,7 +927,7 @@ public final class MobHuntGame implements Listener {
             DisguiseType type = DisguiseType.valueOf(mobName);
             MobDisguise disguise = new MobDisguise(type, true);
             disguise.setScalePlayerToDisguise(true);
-            disguise.setModifyBoundingBox(true);
+            // Retain the normal player hitbox for tiny and oversized mob models.\n            // This keeps every disguise reasonably hittable in PvP.\n            disguise.setModifyBoundingBox(false);
             // Keep the disguise visible to other players, but hide the self-disguise
             // from the hider's own client. This preserves the normal Steve first-person
             // camera, hand rendering, mouse look and player movement without a mob model
@@ -957,26 +954,32 @@ public final class MobHuntGame implements Listener {
         player.setFlying(false);
         player.setFlySpeed(0.1f);
         switch (mob) {
-            case "BEE", "BAT", "GHAST", "PHANTOM", "ALLAY", "PARROT", "BLAZE" -> {
+            case "ALLAY", "BAT", "BEE", "BLAZE", "GHAST", "PHANTOM", "PARROT", "VEX", "HAPPY_GHAST" -> {
                 player.setAllowFlight(true);
                 player.setFlying(true);
                 player.setFlySpeed(mob.equals("GHAST") ? 0.05f : 0.07f);
-                if (mob.equals("BLAZE")) {
+                if (mob.equals("BLAZE") || mob.equals("HAPPY_GHAST")) {
                     player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
                 }
             }
-            case "RABBIT", "FROG", "SLIME", "MAGMA_CUBE", "GOAT" -> {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ROUND_SECONDS * 20, 1, false, false, true));
-                if (mob.equals("MAGMA_CUBE")) player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
-            }
-            case "HORSE", "DONKEY", "MULE", "LLAMA", "CAMEL" ->
+            case "RABBIT", "FROG", "SLIME", "MAGMA_CUBE", "GOAT", "CAMEL" ->
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ROUND_SECONDS * 20, 1, false, false, true));
+            case "HORSE", "DONKEY", "MULE", "LLAMA", "CAT", "FOX", "OCELOT", "WOLF", "PANDA", "STRIDER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, ROUND_SECONDS * 20, 0, false, false, true));
-            case "TURTLE", "AXOLOTL", "DOLPHIN" ->
+            case "TURTLE", "AXOLOTL", "DOLPHIN", "SQUID", "GLOW_SQUID", "NAUTILUS" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, ROUND_SECONDS * 20, 0, false, false, true));
-            case "WITHER_SKELETON", "STRIDER" ->
+            case "WITHER_SKELETON", "WITHER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
+            case "WARDEN" ->
+                    player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, ROUND_SECONDS * 20, 0, false, false, true));
             case "WITCH" -> giveWitchPotions(player);
             default -> { }
+        }
+        if (mob.equals("DOLPHIN") || mob.equals("NAUTILUS")) {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, ROUND_SECONDS * 20, 0, false, false, true));
+        }
+        if (mob.equals("STRIDER") || mob.equals("MAGMA_CUBE")) {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
         }
     }
 
@@ -1096,20 +1099,60 @@ public final class MobHuntGame implements Listener {
 
     private String mobDescription(String mob) {
         return switch (mob) {
-            case "WITHER_SKELETON" -> "Fire resistance • skeletal trait";
-            case "BEE" -> "Can fly • sting ability";
-            case "SPIDER", "CAVE_SPIDER" -> "Climbs walls automatically";
-            case "STRAY" -> "Slow-falling mobility trait";
-            case "HUSK" -> "Desert survival trait";
-            case "BLAZE" -> "Fire resistance • flame burst";
-            case "GHAST", "BAT", "PHANTOM" -> "Can fly";
-            case "IRON_GOLEM" -> "High resistance • ground slam";
-            case "TURTLE" -> "Water breathing • defensive trait";
-            case "FOX" -> "Fast movement • pounce";
-            case "WARDEN" -> "Dark vision • sonic pulse";
-            case "WITCH" -> "Carries a full inventory of poison, slowness, weakness and harming splash potions";
+            case "ALLAY" -> "Echo pulse reveals the hunter • controlled flight";
+            case "ARMADILLO", "TURTLE" -> "Protective shell grants resistance";
+            case "AXOLOTL" -> "Regeneration burst and water survival";
+            case "BAT" -> "Echolocation briefly blinds the hunter • flight";
+            case "BEE" -> "Poison sting • flight";
+            case "BLAZE" -> "Shoots a small fireball • fire resistant";
+            case "BREEZE" -> "Wind burst launches the hunter away";
+            case "CAMEL" -> "Fast forward dash and leap";
+            case "CAT", "OCELOT" -> "Silent pounce • brief speed and invisibility";
+            case "CHICKEN" -> "Flutters upward and slows its fall";
+            case "COW" -> "Milk cleanse removes harmful effects";
+            case "CREEPER" -> "Short-range blast without block damage";
+            case "DOLPHIN", "NAUTILUS" -> "Aquatic speed and breathing burst";
+            case "DONKEY", "HORSE", "MULE" -> "Mounted-style sprint and jump";
+            case "ENDER_DRAGON" -> "Dragon shockwave pushes the hunter away";
             case "ENDERMAN" -> "Short-range safe teleport";
-            default -> "Unique mob trait and special ability";
+            case "ENDERMITE", "SILVERFISH" -> "Burrow-style vanish and speed burst";
+            case "EVOKER" -> "Evoker fang strike";
+            case "FOX" -> "Fast pounce and camouflage";
+            case "FROG", "RABBIT" -> "High leap • frog can slow the hunter";
+            case "GHAST" -> "Shoots a non-incendiary fireball";
+            case "GOAT" -> "Ram charge knocks the hunter back";
+            case "GUARDIAN" -> "Guardian beam strike";
+            case "HAPPY_GHAST" -> "Gliding flight and slow-fall burst";
+            case "HOGLIN", "ZOGLIN" -> "Heavy tusk charge";
+            case "IRON_GOLEM" -> "Ground slam with strong knockback";
+            case "LLAMA" -> "Spit attack weakens the hunter";
+            case "MAGMA_CUBE", "SLIME" -> "High bounce • magma cube resists fire";
+            case "MOOSHROOM" -> "Mushroom stew healing burst";
+            case "PANDA" -> "Rolling charge knocks the hunter away";
+            case "PARROT" -> "Fast flight and echo reveal";
+            case "PIG" -> "Short sprint burst";
+            case "PIGLIN", "ZOMBIFIED_PIGLIN" -> "Aggressive melee surge";
+            case "PILLAGER", "SKELETON" -> "Ranged arrow shot";
+            case "POLAR_BEAR" -> "Roar briefly slows the hunter";
+            case "RAVAGER" -> "Heavy charge with knockback";
+            case "SHEEP" -> "Wool guard grants temporary resistance";
+            case "SHULKER" -> "Shulker cloud levitates the hunter";
+            case "SNIFFER" -> "Scent pulse reveals the hunter";
+            case "SNOW_GOLEM" -> "Snowball hit briefly slows the hunter";
+            case "SPIDER" -> "Web snare slows the hunter • wall climb";
+            case "SQUID", "GLOW_SQUID" -> "Ink cloud blinds the hunter";
+            case "STRIDER" -> "Heat rush with fire resistance";
+            case "TADPOLE" -> "Small aquatic speed burst";
+            case "VEX" -> "Brief ghost dash";
+            case "VILLAGER", "WANDERING_TRADER" -> "Bell alarm reveals the hunter";
+            case "VINDICATOR", "WITHER_SKELETON" -> "Heavy melee strike";
+            case "WARDEN" -> "Sonic boom";
+            case "WITCH" -> "Restocks poison, slowness, weakness and harming potions";
+            case "WOLF" -> "Bite attack";
+            case "WITHER" -> "Wither pulse";
+            case "ZOMBIE" -> "Hunger hit • burns in daylight";
+            case "ILLUSIONER" -> "Blindness trick and invisibility";
+            default -> "Vanilla-inspired mob skill";
         };
     }
 
@@ -1219,16 +1262,46 @@ public final class MobHuntGame implements Listener {
 
     private String abilityName(String mob) {
         return switch (mob) {
-            case "ENDERMAN" -> "Short-range Teleport";
-            case "WARDEN" -> "Sonic Boom";
-            case "CREEPER" -> "Creeper Explosion";
-            case "GHAST" -> "Fireball";
+            case "ALLAY", "BAT", "PARROT", "HAPPY_GHAST" -> "Echo Pulse";
+            case "ARMADILLO", "TURTLE", "SHEEP" -> "Protective Guard";
+            case "AXOLOTL", "COW", "MOOSHROOM" -> "Healing / Cleanse";
             case "BEE" -> "Poison Sting";
-            case "BLAZE" -> "Fireball";
+            case "BLAZE" -> "Blaze Fireball";
+            case "BREEZE" -> "Wind Burst";
+            case "CAMEL", "DONKEY", "HORSE", "MULE", "PIG", "PANDA" -> "Mob Dash";
+            case "CAT", "OCELOT", "FOX" -> "Silent Pounce";
+            case "CHICKEN" -> "Flutter Jump";
+            case "CREEPER" -> "Creeper Blast";
+            case "DOLPHIN", "NAUTILUS", "TADPOLE" -> "Aquatic Rush";
+            case "ENDER_DRAGON" -> "Dragon Shockwave";
+            case "ENDERMAN" -> "Short-range Teleport";
+            case "ENDERMITE", "SILVERFISH" -> "Burrow Dash";
+            case "EVOKER" -> "Fang Strike";
+            case "FROG", "RABBIT", "SLIME", "MAGMA_CUBE" -> "High Leap";
+            case "GHAST" -> "Ghast Fireball";
+            case "GOAT", "HOGLIN", "RAVAGER", "ZOGLIN" -> "Ram Charge";
+            case "GUARDIAN" -> "Guardian Beam";
+            case "IRON_GOLEM" -> "Ground Slam";
+            case "LLAMA", "SNOW_GOLEM" -> "Ranged Spit";
+            case "PIGLIN", "VINDICATOR", "WITHER_SKELETON", "ZOMBIFIED_PIGLIN" -> "Heavy Strike";
+            case "PILLAGER", "SKELETON" -> "Arrow Shot";
+            case "POLAR_BEAR", "WOLF" -> "Roar / Bite";
+            case "SHULKER" -> "Levitation Cloud";
+            case "SNIFFER" -> "Scent Pulse";
+            case "SPIDER" -> "Web Snare";
+            case "SQUID", "GLOW_SQUID" -> "Ink Cloud";
+            case "STRIDER" -> "Heat Rush";
+            case "VEX" -> "Ghost Dash";
+            case "VILLAGER", "WANDERING_TRADER" -> "Bell Alarm";
+            case "WARDEN" -> "Sonic Boom";
             case "WITCH" -> "Potion Restock";
-            default -> "No active ability (vanilla trait only)";
+            case "WITHER" -> "Wither Pulse";
+            case "ZOMBIE" -> "Hunger Wave";
+            case "ILLUSIONER" -> "Blindness Trick";
+            default -> "Vanilla Mob Skill";
         };
     }
+
     private long abilityCooldown(String mob) {
         return 8000L;
     }
