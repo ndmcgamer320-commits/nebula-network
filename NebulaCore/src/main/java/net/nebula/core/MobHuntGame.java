@@ -26,6 +26,7 @@ import org.bukkit.block.data.Directional;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Fireball;
 import org.bukkit.entity.SmallFireball;
@@ -229,7 +230,7 @@ public final class MobHuntGame implements Listener {
             return;
         }
         String mob = String.join("_", args).toUpperCase(java.util.Locale.ROOT).replace('-', '_');
-        if (!MOB_TYPES.contains(mob)) {
+        if (!allMobTypes().contains(mob)) {
             player.sendMessage(PREFIX + ChatColor.RED + "Unknown mob. Use /mobdisable list to see the available list in the mob picker.");
             return;
         }
@@ -239,7 +240,7 @@ public final class MobHuntGame implements Listener {
             plugin.saveConfig();
             player.sendMessage(PREFIX + ChatColor.GREEN + pretty(mob) + " is enabled in Mob Hunt.");
         } else {
-            long enabledCount = MOB_TYPES.stream().filter(candidate -> disabled.stream()
+            long enabledCount = allMobTypes().stream().filter(candidate -> disabled.stream()
                     .noneMatch(value -> value.equalsIgnoreCase(candidate))).count();
             if (enabledCount <= 1) {
                 player.sendMessage(PREFIX + ChatColor.RED + "At least one Mob Hunt mob must remain enabled.");
@@ -262,6 +263,144 @@ public final class MobHuntGame implements Listener {
             } catch (IllegalArgumentException ignored) { }
         }
         return new ArrayList<>(all);
+    }
+
+    public void handleAdminCommand(CommandSender sender, String[] args) {
+        if (!(sender.hasPermission("nebulacore.admin") || (sender instanceof Player p && p.isOp()))) {
+            sender.sendMessage(PREFIX + ChatColor.RED + "Admin permission required.");
+            return;
+        }
+        if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
+            sender.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Mob Hunt Admin Controls");
+            sender.sendMessage(ChatColor.GRAY + "/adminmobhunt set <hide-time|round-time|pick-time|hunter-lives|flyhigh> <number>");
+            sender.sendMessage(ChatColor.GRAY + "/adminmobhunt ability <all|mob> <on|off>");
+            sender.sendMessage(ChatColor.GRAY + "/adminmobhunt mob <add|remove|enable|disable> <mob>");
+            sender.sendMessage(ChatColor.GRAY + "/adminmobhunt item <add|remove|enable|disable> <material>");
+            sender.sendMessage(ChatColor.GRAY + "/adminmobhunt status");
+            sender.sendMessage(ChatColor.GRAY + "/mobhunt flyhigh set <blocks>");
+            return;
+        }
+        String group = args[0].toLowerCase(java.util.Locale.ROOT);
+        if (group.equals("status")) {
+            sender.sendMessage(PREFIX + ChatColor.AQUA + "Hide: " + mobHideSeconds() + "s | Round: " + mobRoundSeconds()
+                    + "s | Pick: " + mobPickSeconds() + "s | Hunter lives: " + hunterLives()
+                    + " | Fly height: " + flyHighLimit() + " blocks");
+            sender.sendMessage(ChatColor.GRAY + "Abilities: " + (plugin.getConfig().getBoolean("mobhunt.abilities-enabled", true) ? "ON" : "OFF")
+                    + " | Hunter tools: " + hunterTools().size() + " | Available mobs: " + availableMobTypes().size());
+            return;
+        }
+        if (group.equals("set") || group.equals("flyhigh")) {
+            String setting = group.equals("set") ? (args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "") : "flyhigh";
+            if (args.length < 3) {
+                sender.sendMessage(PREFIX + ChatColor.RED + "Usage: /adminmobhunt set <hide-time|round-time|pick-time|hunter-lives|flyhigh> <number>");
+                return;
+            }
+            Integer value = parseInteger(args[2]);
+            if (value == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Enter a whole number."); return; }
+            String path;
+            int min, max;
+            switch (setting) {
+                case "hide-time", "hide", "hunter-hide" -> { path = "mobhunt.hide-seconds"; min = 5; max = 120; }
+                case "round-time", "round" -> { path = "mobhunt.round-seconds"; min = 60; max = 900; }
+                case "pick-time", "pick" -> { path = "mobhunt.pick-seconds"; min = 5; max = 60; }
+                case "hunter-lives", "lives" -> { path = "mobhunt.hunter-lives"; min = 1; max = 10; }
+                case "flyhigh", "fly-high" -> { path = "mobhunt.fly-high-limit"; min = 5; max = 100; }
+                default -> { sender.sendMessage(PREFIX + ChatColor.RED + "Unknown setting."); return; }
+            }
+            if (value < min || value > max) {
+                sender.sendMessage(PREFIX + ChatColor.RED + "Choose a value from " + min + " to " + max + ".");
+                return;
+            }
+            plugin.getConfig().set(path, value);
+            plugin.saveConfig();
+            sender.sendMessage(PREFIX + ChatColor.GREEN + setting + " set to " + value + ".");
+            return;
+        }
+        if (group.equals("ability") || group.equals("abilities")) {
+            if (args.length != 3) { sender.sendMessage(PREFIX + "Usage: /adminmobhunt ability <all|mob> <on|off>"); return; }
+            Boolean enabled = parseToggle(args[2]);
+            if (enabled == null) { sender.sendMessage(PREFIX + ChatColor.RED + "Use on or off."); return; }
+            String target = args[1].toUpperCase(java.util.Locale.ROOT);
+            if (target.equals("ALL")) {
+                plugin.getConfig().set("mobhunt.abilities-enabled", enabled);
+            } else if (allMobTypes().contains(target)) {
+                List<String> disabled = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.disabled-abilities"));
+                if (enabled) disabled.removeIf(v -> v.equalsIgnoreCase(target));
+                else if (disabled.stream().noneMatch(v -> v.equalsIgnoreCase(target))) disabled.add(target);
+                plugin.getConfig().set("mobhunt.disabled-abilities", disabled);
+            } else { sender.sendMessage(PREFIX + ChatColor.RED + "Unknown mob: " + target); return; }
+            plugin.saveConfig();
+            sender.sendMessage(PREFIX + ChatColor.GREEN + "Abilities for " + target + " are " + (enabled ? "enabled." : "disabled."));
+            return;
+        }
+        if (group.equals("mob") && args.length == 3) {
+            String action = args[1].toLowerCase(java.util.Locale.ROOT);
+            String mobName = args[2].toUpperCase(java.util.Locale.ROOT).replace('-', '_');
+            List<String> extra = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.extra-mobs"));
+            List<String> disabled = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.disabled-mobs"));
+            if (action.equals("add")) {
+                try {
+                    String name = EntityType.valueOf(mobName).name();
+                    DisguiseType.valueOf(name);
+                    if (!extra.contains(name) && !MOB_TYPES.contains(name)) extra.add(name);
+                    disabled.removeIf(v -> v.equalsIgnoreCase(name));
+                    plugin.getConfig().set("mobhunt.extra-mobs", extra);
+                    plugin.getConfig().set("mobhunt.disabled-mobs", disabled);
+                    plugin.saveConfig();
+                    sender.sendMessage(PREFIX + ChatColor.GREEN + name + " added/enabled.");
+                } catch (IllegalArgumentException ex) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "That mob is not supported by this server's disguise library.");
+                }
+                return;
+            }
+            if (!allMobTypes().contains(mobName)) { sender.sendMessage(PREFIX + ChatColor.RED + "Unknown mob."); return; }
+            if (action.equals("enable")) disabled.removeIf(v -> v.equalsIgnoreCase(mobName));
+            else if (action.equals("disable") || action.equals("remove")) {
+                if (disabled.stream().noneMatch(v -> v.equalsIgnoreCase(mobName))) disabled.add(mobName);
+                if (action.equals("remove")) extra.removeIf(v -> v.equalsIgnoreCase(mobName));
+            } else { sender.sendMessage(PREFIX + "Use add/remove/enable/disable."); return; }
+            plugin.getConfig().set("mobhunt.extra-mobs", extra);
+            plugin.getConfig().set("mobhunt.disabled-mobs", disabled);
+            plugin.saveConfig();
+            sender.sendMessage(PREFIX + ChatColor.GREEN + mobName + " " + (action.equals("enable") ? "enabled." : "disabled/removed."));
+            return;
+        }
+        if (group.equals("item") && args.length == 3) {
+            String action = args[1].toLowerCase(java.util.Locale.ROOT);
+            Material material;
+            try { material = Material.valueOf(args[2].toUpperCase(java.util.Locale.ROOT)); }
+            catch (IllegalArgumentException ex) { sender.sendMessage(PREFIX + ChatColor.RED + "Unknown material."); return; }
+            if (!material.isItem() || material.isAir()) { sender.sendMessage(PREFIX + ChatColor.RED + "Choose an item material."); return; }
+            List<String> configured = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.hunter-tools"));
+            if (configured.isEmpty()) configured = DEFAULT_HUNTER_TOOLS.stream().map(Enum::name).collect(Collectors.toCollection(ArrayList::new));
+            List<String> disabled = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.disabled-hunter-tools"));
+            if (action.equals("add") || action.equals("enable")) {
+                if (!configured.contains(material.name())) configured.add(material.name());
+                disabled.removeIf(v -> v.equalsIgnoreCase(material.name()));
+            } else if (action.equals("remove")) {
+                configured.removeIf(v -> v.equalsIgnoreCase(material.name()));
+                disabled.removeIf(v -> v.equalsIgnoreCase(material.name()));
+            } else if (action.equals("disable")) {
+                if (disabled.stream().noneMatch(v -> v.equalsIgnoreCase(material.name()))) disabled.add(material.name());
+            } else { sender.sendMessage(PREFIX + "Use add/remove/enable/disable."); return; }
+            plugin.getConfig().set("mobhunt.hunter-tools", configured);
+            plugin.getConfig().set("mobhunt.disabled-hunter-tools", disabled);
+            plugin.saveConfig();
+            sender.sendMessage(PREFIX + ChatColor.GREEN + material.name() + " updated for the hunter tool menu.");
+            return;
+        }
+        sender.sendMessage(PREFIX + ChatColor.RED + "Unknown command. Use /adminmobhunt help.");
+    }
+
+    private Integer parseInteger(String raw) {
+        try { return Integer.parseInt(raw); }
+        catch (NumberFormatException ex) { return null; }
+    }
+
+    private Boolean parseToggle(String raw) {
+        if (raw.equalsIgnoreCase("on") || raw.equalsIgnoreCase("enable") || raw.equalsIgnoreCase("true")) return true;
+        if (raw.equalsIgnoreCase("off") || raw.equalsIgnoreCase("disable") || raw.equalsIgnoreCase("false")) return false;
+        return null;
     }
 
     private List<String> availableMobTypes() {
