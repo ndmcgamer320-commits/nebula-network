@@ -77,13 +77,15 @@ public final class NebulaHud implements Listener {
                 if (isLobby(player.getLocation())) applySpawnEffects(player);
             }
         }, 20L, 40L);
+        // Keep the TAB and sidebar animated while avoiding needless packet churn.
+        // Refreshing every 2 seconds rather than every second halves these updates.
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             animationFrame++;
             for (Player player : Bukkit.getOnlinePlayers()) {
                 updateTab(player);
                 updateSidebar(player);
             }
-        }, 20L, 20L);
+        }, 40L, 40L);
         Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             reloadNetworkStats();
             refreshLeaderboardHologram();
