@@ -188,6 +188,7 @@ public final class MobHuntGame implements Listener {
         buildVillage();
         createPracticeWorld();
         spawnLobbyNpc();
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tickSunlightBurn, 20L, 20L);
         ready = true;
         plugin.getLogger().info("Mob Hunt is ready. Village arena: " + WORLD_NAME);
     }
@@ -2314,25 +2315,34 @@ public final class MobHuntGame implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onMobHuntSunlight(PlayerMoveEvent event) {
-        Player player = event.getPlayer();
-        Match active = practiceSessions.getOrDefault(player.getUniqueId(), match);
-        if (active == null || active.ending || active.roundEnded || !active.aliveHiders.contains(player.getUniqueId())) return;
         Location to = event.getTo();
         if (to == null || (event.getFrom().getBlockX() == to.getBlockX()
                 && event.getFrom().getBlockY() == to.getBlockY()
                 && event.getFrom().getBlockZ() == to.getBlockZ())) return;
+        applySunlightBurn(event.getPlayer());
+    }
+
+    private void tickSunlightBurn() {
+        for (Player player : Bukkit.getOnlinePlayers()) applySunlightBurn(player);
+    }
+
+    private void applySunlightBurn(Player player) {
+        Match active = practiceSessions.getOrDefault(player.getUniqueId(), match);
+        if (active == null || active.ending || active.roundEnded
+                || !active.aliveHiders.contains(player.getUniqueId()) || player.getFireTicks() > 0) return;
         String mob = active.mobForms.getOrDefault(player.getUniqueId(), "PIG");
-        if (!mob.equals("ZOMBIE") && !mob.equals("PHANTOM")) return;
-        if (!abilitiesEnabled(mob)) return;
-        long time = player.getWorld().getTime();
-        boolean exposedToSky = player.getWorld().getHighestBlockYAt(to) <= to.getBlockY()
-                && to.getBlock().getLightFromSky() >= 14;
+        if ((!mob.equals("ZOMBIE") && !mob.equals("PHANTOM")) || !abilitiesEnabled(mob)) return;
+        World currentWorld = player.getWorld();
+        long time = currentWorld.getTime();
+        Location location = player.getLocation();
+        boolean exposedToSky = currentWorld.getHighestBlockYAt(location) <= location.getBlockY()
+                && location.getBlock().getLightFromSky() >= 14;
         boolean daylight = time < 12300L && time > 0L && exposedToSky;
         ItemStack helmet = player.getInventory().getHelmet();
         boolean protectedHead = helmet != null && !helmet.getType().isAir();
-        if (daylight && !protectedHead && !player.getWorld().isThundering() && player.getFireTicks() <= 0) {
+        if (daylight && !protectedHead && !currentWorld.hasStorm() && !currentWorld.isThundering()) {
             player.setFireTicks(40);
-            player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ENTITY_ZOMBIE_AMBIENT, 0.35f, 1.5f);
+            currentWorld.playSound(location, org.bukkit.Sound.ENTITY_ZOMBIE_AMBIENT, 0.35f, 1.5f);
         }
     }
 
