@@ -123,13 +123,12 @@ public final class MobHuntGame implements Listener {
     private static final List<Material> DEFAULT_HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
             Material.SPLASH_POTION, Material.SHIELD, Material.TOTEM_OF_UNDYING,
-            Material.SPYGLASS, Material.MAP, Material.FEATHER, Material.OAK_PLANKS,
-            Material.LADDER, Material.TORCH, Material.WATER_BUCKET, Material.HAY_BLOCK,
-            Material.SCAFFOLDING, Material.LANTERN, Material.CLOCK, Material.GLOWSTONE,
-            Material.OAK_TRAPDOOR, Material.HONEYCOMB, Material.MILK_BUCKET,
-            Material.COBWEB, Material.OAK_DOOR, Material.BELL, Material.POWDER_SNOW_BUCKET,
-            Material.BOW, Material.ARROW, Material.CROSSBOW, Material.SNOWBALL,
-            Material.FISHING_ROD, Material.FIREWORK_ROCKET, Material.ENDER_EYE, Material.ENDER_PEARL
+            Material.SPYGLASS, Material.MAP, Material.RECOVERY_COMPASS, Material.CLOCK,
+            Material.GOAT_HORN, Material.LEAD, Material.SADDLE, Material.OAK_BOAT,
+            Material.LADDER, Material.SCAFFOLDING, Material.TORCH, Material.LANTERN,
+            Material.WATER_BUCKET, Material.MILK_BUCKET, Material.HAY_BLOCK,
+            Material.OAK_TRAPDOOR, Material.OAK_DOOR, Material.BELL, Material.COBWEB,
+            Material.POWDER_SNOW_BUCKET, Material.COMPASS, Material.FEATHER, Material.HONEYCOMB
     );
 
     private final JavaPlugin plugin;
@@ -687,6 +686,8 @@ public final class MobHuntGame implements Listener {
         active.selectedTools.clear();
         active.mobForms.clear();
         active.mobPickPending.clear();
+        active.earlyMorphPending.clear(); active.earlyMorphUsed.clear();
+        active.lateMorphPending.clear(); active.lateMorphUsed.clear();
         active.hunterLives = hunterLives();
 
         List<UUID> candidates = new ArrayList<>(active.players);
@@ -718,14 +719,11 @@ public final class MobHuntGame implements Listener {
                 active.aliveHiders.add(id);
                 player.teleport(randomVillageSpawn());
                 giveHiderKit(player);
-                if (active.round == 1) {
-                    assignMob(active, player, availableMobTypes().get(random.nextInt(availableMobTypes().size())));
-                } else {
-                    active.mobPickPending.add(id);
-                    openMobPicker(player, "");
-                    player.sendTitle(ChatColor.GREEN + "CHOOSE YOUR MOB",
-                            ChatColor.GRAY + "You have 10 seconds to pick any mob", 5, 45, 10);
-                }
+                assignMob(active, player, availableMobTypes().get(random.nextInt(availableMobTypes().size())));
+                player.getInventory().setItem(5, named(Material.AMETHYST_SHARD, ChatColor.AQUA + "Morph Token",
+                        "Right-click once during the first " + mobHideSeconds() + " seconds to change your mob"));
+                if (active.round >= 2) player.getInventory().setItem(6, named(Material.ECHO_SHARD,
+                        ChatColor.LIGHT_PURPLE + "Last Chance Morph", "Right-click once during the final 60 seconds"));
             }
         }
         plugin.saveConfig();
@@ -752,14 +750,14 @@ public final class MobHuntGame implements Listener {
                 }
             }, mobHideSeconds() * 20L);
         }
-        active.mobPickEndsAt = System.currentTimeMillis() + MOB_PICK_SECONDS * 1000L;
+        active.hideEndsAt = System.currentTimeMillis() + mobHideSeconds() * 1000L;
         active.mobPickTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (match != active || active.roundEnded || active.ending) return;
             for (UUID pending : new ArrayList<>(active.mobPickPending)) {
                 Player hider = Bukkit.getPlayer(pending);
                 if (hider != null) assignMob(active, hider, availableMobTypes().get(random.nextInt(availableMobTypes().size())));
             }
-        }, MOB_PICK_SECONDS * 20L);
+        }, mobPickSeconds() * 20L);
         active.roundTask = new BukkitRunnable() {
             @Override public void run() {
                 if (match != active || active.ending || active.roundEnded) {
@@ -1025,8 +1023,43 @@ public final class MobHuntGame implements Listener {
         player.updateInventory();
     }
 
+    @EventHandler
+    public void onHiderMorphToken(PlayerInteractEvent event) {
+        Match active = match;
+        Player player = event.getPlayer();
+        if (active == null || active.ending || active.roundEnded || !active.aliveHiders.contains(player.getUniqueId())) return;
+        if (event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_AIR
+                && event.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
+        ItemStack held = event.getItem();
+        if (held == null || !held.hasItemMeta()) return;
+        String title = ChatColor.stripColor(held.getItemMeta().getDisplayName());
+        UUID id = player.getUniqueId();
+        if (held.getType() == Material.AMETHYST_SHARD && "Morph Token".equals(title)) {
+            event.setCancelled(true);
+            if (System.currentTimeMillis() > active.hideEndsAt || active.earlyMorphUsed.contains(id)
+                    || active.earlyMorphPending.contains(id)) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Your early morph window has expired or was already used."); return;
+            }
+            active.earlyMorphPending.add(id);
+        } else if (held.getType() == Material.ECHO_SHARD && "Last Chance Morph".equals(title)) {
+            event.setCancelled(true);
+            if (active.round < 2 || active.secondsLeft > 60 || active.lateMorphUsed.contains(id)
+                    || active.lateMorphPending.contains(id)) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Last Chance Morph is available once in the final 60 seconds of rounds 2 and 3."); return;
+            }
+            active.lateMorphPending.add(id);
+        } else return;
+        held.setAmount(held.getAmount() - 1);
+        active.mobPickPending.add(id);
+        openMobPicker(player, "");
+        player.sendMessage(PREFIX + ChatColor.AQUA + "Choose your replacement mob.");
+    }
+
     private void assignMob(Match active, Player player, String mob) {
-        active.mobPickPending.remove(player.getUniqueId());
+        UUID id = player.getUniqueId();
+        if (active.earlyMorphPending.remove(id)) active.earlyMorphUsed.add(id);
+        if (active.lateMorphPending.remove(id)) active.lateMorphUsed.add(id);
+        active.mobPickPending.remove(id);
         active.mobForms.put(player.getUniqueId(), mob);
         active.hiderHits.remove(player.getUniqueId());
         clearWitchPotions(player);
@@ -2215,6 +2248,11 @@ public final class MobHuntGame implements Listener {
         BukkitTask releaseTask;
         BukkitTask roundTask;
         final Set<UUID> mobPickPending = new LinkedHashSet<>();
+        final Set<UUID> earlyMorphPending = new LinkedHashSet<>();
+        final Set<UUID> earlyMorphUsed = new LinkedHashSet<>();
+        final Set<UUID> lateMorphPending = new LinkedHashSet<>();
+        final Set<UUID> lateMorphUsed = new LinkedHashSet<>();
+        long hideEndsAt;
         final Map<UUID, Long> abilityReadyAt = new HashMap<>();
         int hunterLives = HUNTER_LIVES;
         BukkitTask mobPickTask;
