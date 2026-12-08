@@ -1,0 +1,16 @@
+bedwars_1
+bedwars_2
+bedwars_void
+duel_arena
+duel_void
+lobby
+mob_hunt
+mob_hunt_practice
+pillars_1
+pillars_2
+pillars_void
+survival_1
+survival_2
+world
+world_nether
+world_the_end
