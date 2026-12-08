@@ -638,13 +638,6 @@ public final class MobHuntGame implements Listener {
     }
 
     private void startMatch() {
-        if (arenaRegenerating) {
-            broadcast(ChatColor.YELLOW + "The village is being restored. Your queue is saved; the match will start shortly.");
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (match == null && queue.size() >= MIN_PLAYERS) startMatch();
-            }, 40L);
-            return;
-        }
         List<Player> players = queue.stream().map(Bukkit::getPlayer)
                 .filter(p -> p != null && p.isOnline()).collect(Collectors.toCollection(ArrayList::new));
         queue.clear();
