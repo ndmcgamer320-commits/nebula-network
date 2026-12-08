@@ -292,12 +292,13 @@ public final class NebulaHud implements Listener {
             return;
         }
         String title = formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA"));
+        ChatColor titleColor = hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE);
         Objective objective = board.getObjective("nebula");
         if (objective == null) {
-            objective = board.registerNewObjective("nebula", "dummy", animatedPurple(title, animationFrame));
+            objective = board.registerNewObjective("nebula", "dummy", animatedTint(title, titleColor, animationFrame));
             objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         }
-        objective.setDisplayName(animatedPurple(title, animationFrame));
+        objective.setDisplayName(animatedTint(title, titleColor, animationFrame));
         List<String> old = previousLines.getOrDefault(id, List.of());
 
         Runtime runtime = Runtime.getRuntime();
