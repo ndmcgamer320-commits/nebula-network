@@ -93,7 +93,7 @@ public final class MobHuntGame implements Listener {
     private static final int ROUNDS = 3;
     private static final int ROUND_SECONDS = 300;
     private static final int HUNTER_LIVES = 3;
-    private static final int MOB_PICK_SECONDS = 10;
+    private static final int MOB_PICK_SECONDS = 30;
     private static final int CAMP_LOW_LIMIT = 5;
     private static final int CAMP_HIGH_LIMIT = 20;
     private static final String MOB_PICK_TITLE = ChatColor.DARK_GREEN + "Choose Your Mob";
@@ -102,7 +102,7 @@ public final class MobHuntGame implements Listener {
     private static final String SETTINGS_TITLE = ChatColor.DARK_AQUA + "Mob Hunt Settings";
     private static final String ROLE_TAG_TITLE = ChatColor.DARK_PURPLE + "Mob Hunt Role Tags";
     private static final String STATS_TITLE = ChatColor.DARK_GREEN + "Mob Hunt Statistics";
-    private static final int HUNTER_HIDE_SECONDS = 15;
+    private static final int HUNTER_HIDE_SECONDS = 30;
     private static final List<String> MOB_TYPES = List.of(
             "PIG", "COW", "SHEEP", "CHICKEN", "WOLF", "CAT", "FOX", "RABBIT", "VILLAGER",
             "IRON_GOLEM", "SNOW_GOLEM", "HORSE", "DONKEY", "MULE", "LLAMA", "POLAR_BEAR",
@@ -113,17 +113,22 @@ public final class MobHuntGame implements Listener {
             "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN",
             "HOGLIN", "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "BOGGED",
             "WANDERING_TRADER", "WITCH", "RAVAGER", "VEX", "ZOMBIFIED_PIGLIN",
-            "PIGLIN_BRUTE"
+            "PIGLIN_BRUTE",
+            "BAT", "PARROT", "SILVERFISH", "ENDERMITE", "COD", "SALMON",
+            "PUFFERFISH", "TROPICAL_FISH", "SQUID", "GLOW_SQUID", "GUARDIAN",
+            "ELDER_GUARDIAN", "ZOMBIE_HORSE", "HAPPY_GHAST",
+            "NAUTILUS", "ZOMBIE_NAUTILUS", "CAMEL_HUSK", "PARCHED"
     );
-    private static final List<Material> HUNTER_TOOLS = List.of(
+    private static final List<Material> DEFAULT_HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
             Material.SPLASH_POTION, Material.SHIELD, Material.TOTEM_OF_UNDYING,
             Material.SPYGLASS, Material.MAP, Material.FEATHER, Material.OAK_PLANKS,
             Material.LADDER, Material.TORCH, Material.WATER_BUCKET, Material.HAY_BLOCK,
-            Material.SLIME_BALL, Material.SCAFFOLDING, Material.LANTERN, Material.CLOCK,
-            Material.GLOWSTONE, Material.OAK_TRAPDOOR, Material.HONEYCOMB,
-            Material.FLOWER_POT, Material.PAPER, Material.MILK_BUCKET,
-            Material.COBWEB, Material.OAK_DOOR, Material.BELL, Material.POWDER_SNOW_BUCKET
+            Material.SCAFFOLDING, Material.LANTERN, Material.CLOCK, Material.GLOWSTONE,
+            Material.OAK_TRAPDOOR, Material.HONEYCOMB, Material.MILK_BUCKET,
+            Material.COBWEB, Material.OAK_DOOR, Material.BELL, Material.POWDER_SNOW_BUCKET,
+            Material.BOW, Material.ARROW, Material.CROSSBOW, Material.SNOWBALL,
+            Material.FISHING_ROD, Material.FIREWORK_ROCKET, Material.ENDER_EYE, Material.ENDER_PEARL
     );
 
     private final JavaPlugin plugin;
@@ -146,7 +151,10 @@ public final class MobHuntGame implements Listener {
     private int arenaCenterX;
     private int arenaCenterZ;
     private final Set<UUID> searchingMob = new LinkedHashSet<>();
+    private final Map<UUID, String> mobPickerFilters = new HashMap<>();
+    private final Map<UUID, Integer> mobPickerPages = new HashMap<>();
     private final Map<UUID, String> pendingRoleTagEdits = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, String> pendingFlyHeightEdits = new java.util.concurrent.ConcurrentHashMap<>();
     private final File statsFile;
     private final org.bukkit.configuration.file.YamlConfiguration stats;
     private final Map<UUID, Integer> spectatorTargets = new HashMap<>();
@@ -244,11 +252,48 @@ public final class MobHuntGame implements Listener {
         }
     }
 
+    private List<String> allMobTypes() {
+        LinkedHashSet<String> all = new LinkedHashSet<>(MOB_TYPES);
+        for (String extra : plugin.getConfig().getStringList("mobhunt.extra-mobs")) {
+            try {
+                String mob = EntityType.valueOf(extra.toUpperCase(java.util.Locale.ROOT)).name();
+                DisguiseType.valueOf(mob);
+                all.add(mob);
+            } catch (IllegalArgumentException ignored) { }
+        }
+        return new ArrayList<>(all);
+    }
+
     private List<String> availableMobTypes() {
         List<String> disabled = plugin.getConfig().getStringList("mobhunt.disabled-mobs");
-        List<String> available = MOB_TYPES.stream().filter(mob -> disabled.stream()
+        List<String> available = allMobTypes().stream().filter(mob -> disabled.stream()
                 .noneMatch(value -> value.equalsIgnoreCase(mob))).toList();
-        return available.isEmpty() ? MOB_TYPES : available;
+        return available.isEmpty() ? List.of("PIG") : available;
+    }
+
+    private int mobHideSeconds() { return Math.max(5, Math.min(120, plugin.getConfig().getInt("mobhunt.hide-seconds", HUNTER_HIDE_SECONDS))); }
+    private int mobRoundSeconds() { return Math.max(60, Math.min(900, plugin.getConfig().getInt("mobhunt.round-seconds", ROUND_SECONDS))); }
+    private int mobPickSeconds() { return Math.max(5, Math.min(60, plugin.getConfig().getInt("mobhunt.pick-seconds", MOB_PICK_SECONDS))); }
+    private int hunterLives() { return Math.max(1, Math.min(10, plugin.getConfig().getInt("mobhunt.hunter-lives", HUNTER_LIVES))); }
+    private int flyHighLimit() { return Math.max(5, Math.min(100, plugin.getConfig().getInt("mobhunt.fly-high-limit", CAMP_HIGH_LIMIT))); }
+
+    private boolean abilitiesEnabled(String mob) {
+        if (!plugin.getConfig().getBoolean("mobhunt.abilities-enabled", true)) return false;
+        List<String> disabled = plugin.getConfig().getStringList("mobhunt.disabled-abilities");
+        return disabled.stream().noneMatch(value -> value.equalsIgnoreCase(mob));
+    }
+
+    private List<Material> hunterTools() {
+        List<String> configured = plugin.getConfig().getStringList("mobhunt.hunter-tools");
+        List<String> disabled = plugin.getConfig().getStringList("mobhunt.disabled-hunter-tools");
+        List<Material> source = configured.isEmpty() ? DEFAULT_HUNTER_TOOLS
+                : configured.stream().map(value -> {
+                    try { return Material.valueOf(value.toUpperCase(java.util.Locale.ROOT)); }
+                    catch (IllegalArgumentException ex) { return null; }
+                }).filter(java.util.Objects::nonNull).toList();
+        List<Material> result = source.stream().filter(m -> m.isItem() && m != Material.AIR
+                && disabled.stream().noneMatch(value -> value.equalsIgnoreCase(m.name()))).distinct().toList();
+        return result.isEmpty() ? List.of(Material.GOLDEN_APPLE) : result;
     }
 
     public void handleCommand(Player player, String[] args) {
