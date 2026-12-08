@@ -1066,11 +1066,11 @@ public final class MobHuntGame implements Listener {
         player.sendMessage(PREFIX + ChatColor.GREEN + "Your mob form: " + ChatColor.AQUA + pretty(mob));
     }
     private void openMobPicker(Player player, String filter) {
-        filter = filter == null ? "" : filter.trim().replace(' ', '_');
+        final String query = filter == null ? "" : filter.trim().replace(' ', '_');
         UUID id = player.getUniqueId();
-        mobPickerFilters.put(id, filter);
+        mobPickerFilters.put(id, query);
         int page = Math.max(0, mobPickerPages.getOrDefault(id, 0));
-        List<String> matches = availableMobTypes().stream().filter(mob -> matchesMobFilter(mob, filter)).toList();
+        List<String> matches = availableMobTypes().stream().filter(mob -> matchesMobFilter(mob, query)).toList();
         int pages = Math.max(1, (matches.size() + 44) / 45);
         page = Math.min(page, pages - 1);
         mobPickerPages.put(id, page);
@@ -1086,7 +1086,7 @@ public final class MobHuntGame implements Listener {
         inv.setItem(46, named(Material.IRON_SWORD, ChatColor.RED + "Hostile", "Show hostile mobs"));
         inv.setItem(47, named(Material.NETHER_STAR, ChatColor.LIGHT_PURPLE + "Special", "Show rare and utility mobs"));
         inv.setItem(48, named(Material.CHEST, ChatColor.YELLOW + "All Mobs", "Show the full mob list"));
-        inv.setItem(49, named(Material.COMPASS, ChatColor.AQUA + "Search mobs", "Click, then type a mob name in chat", "Current filter: " + (filter.isBlank() ? "all mobs" : filter)));
+        inv.setItem(49, named(Material.COMPASS, ChatColor.AQUA + "Search mobs", "Click, then type a mob name in chat", "Current filter: " + (query.isBlank() ? "all mobs" : query)));
         inv.setItem(50, named(Material.ARROW, ChatColor.YELLOW + "Previous page", "Go to the previous mob page"));
         inv.setItem(51, named(Material.PAPER, ChatColor.WHITE + "Page " + (page + 1) + "/" + pages, matches.size() + " matching mobs"));
         inv.setItem(52, named(Material.ARROW, ChatColor.YELLOW + "Next page", "Go to the next mob page"));
