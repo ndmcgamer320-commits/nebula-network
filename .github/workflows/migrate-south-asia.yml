@@ -1,0 +1,76 @@
+name: Migrate Nebula to South Asia
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror-repository:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate migration token
+        env:
+          SOUTH_ASIA_MIGRATION_TOKEN: ${{ secrets.SOUTH_ASIA_MIGRATION_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SOUTH_ASIA_MIGRATION_TOKEN" ]; then
+            echo "::error::Add SOUTH_ASIA_MIGRATION_TOKEN in this repository's Actions secrets."
+            exit 1
+          fi
+
+      - name: Mirror all branches, tags, code and server backups
+        env:
+          SOUTH_ASIA_MIGRATION_TOKEN: ${{ secrets.SOUTH_ASIA_MIGRATION_TOKEN }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+
+          SOURCE_URL="https://github.com/ndmcgamer320-commits/nebula-network.git"
+          TARGET_URL="https://github.com/ndmcgamer320-commits/nebula-network-south_asia.git"
+
+          # Keep the fine-grained token out of command arguments and logs.
+          cat > "$HOME/.netrc" <<EOF
+          machine github.com
+          login x-access-token
+          password $SOUTH_ASIA_MIGRATION_TOKEN
+          EOF
+          chmod 600 "$HOME/.netrc"
+          trap 'rm -f "$HOME/.netrc"' EXIT
+
+          echo "Checking that the South Asia destination is still empty..."
+          git ls-remote "$TARGET_URL" > "$RUNNER_TEMP/target-before.txt"
+          if [ -s "$RUNNER_TEMP/target-before.txt" ]; then
+            echo "::error::Destination is not empty. Refusing to overwrite existing refs."
+            cat "$RUNNER_TEMP/target-before.txt"
+            exit 1
+          fi
+
+          echo "Cloning the complete Nebula repository, including all branches and backup objects..."
+          git clone --mirror "$SOURCE_URL" nebula-mirror.git
+          git -C nebula-mirror.git fsck --full --no-reflogs
+
+          for branch in main server-backup feature/mobhunt-full-upgrade fix/arena-save-duel-kits; do
+            if ! git -C nebula-mirror.git show-ref --verify --quiet "refs/heads/$branch"; then
+              echo "::error::Expected source branch is missing: $branch"
+              exit 1
+            fi
+          done
+
+          echo "Pushing the complete mirror to Nebula Network South Asia..."
+          git -C nebula-mirror.git push --mirror "$TARGET_URL"
+
+          echo "Verifying migrated branch heads..."
+          while read -r source_sha source_ref; do
+            target_sha="$(git ls-remote "$TARGET_URL" "$source_ref" | awk 'NR==1 {print $1}')"
+            if [ "$source_sha" != "$target_sha" ]; then
+              echo "::error::Verification failed for $source_ref"
+              exit 1
+            fi
+            echo "Verified $source_ref"
+          done < <(git -C nebula-mirror.git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags)
+
+          echo "Migration complete: all branches, tags, commit history, workflows, source files and server-backup data were mirrored."
+          echo "Destination: https://github.com/ndmcgamer320-commits/nebula-network-south_asia"
