@@ -259,10 +259,15 @@ public final class NebulaHud implements Listener {
         String headerText = plugin.getConfig().getString("hud.tab.header", "✦ NEBULA NETWORK ✦");
         String subHeader = plugin.getConfig().getString("hud.tab.subheader", "Survival  •  Games  •  Community");
         String footerText = plugin.getConfig().getString("hud.tab.footer", "Online: %online%  |  RAM: %ram%");
-        ChatColor footerColor = hudColor("hud.tab.footer-color", ChatColor.GRAY);
-        String header = animatedPurple(headerText, animationFrame) + "\n" + ChatColor.LIGHT_PURPLE + formatRankText(subHeader);
-        String footer = footerColor + formatRankText(footerText.replace("%online%", String.valueOf(Bukkit.getOnlinePlayers().size())).replace("%ram%", memory))
-                + ChatColor.DARK_GRAY + "  |  " + ChatColor.LIGHT_PURPLE + "Ping: " + ChatColor.WHITE + player.getPing() + "ms";
+        ChatColor headerBase = hudColor("hud.tab.header-color", ChatColor.DARK_PURPLE);
+        ChatColor footerBase = hudColor("hud.tab.footer-color", ChatColor.GRAY);
+        String header = animatedTint(formatRankText(headerText), headerBase, animationFrame)
+                + "\n" + animatedTint(formatRankText(subHeader), headerBase, animationFrame + 2);
+        String footerBody = formatRankText(footerText.replace("%online%", String.valueOf(Bukkit.getOnlinePlayers().size()))
+                .replace("%ram%", memory));
+        String footer = animatedTint(footerBody, footerBase, animationFrame + 1)
+                + ChatColor.DARK_GRAY + "  |  "
+                + animatedTint("Ping: " + player.getPing() + "ms", footerBase, animationFrame + 3);
         player.setPlayerListHeaderFooter(header, footer);
         player.setPlayerListName(mobHuntRolePrefix(player) + rankPrefix(rank) + ChatColor.WHITE + player.getName());
     }
@@ -286,42 +291,50 @@ public final class NebulaHud implements Listener {
             if (player.getScoreboard() != board) player.setScoreboard(board);
             return;
         }
+        String title = formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA"));
         Objective objective = board.getObjective("nebula");
         if (objective == null) {
-            objective = board.registerNewObjective("nebula", "dummy", hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "" + ChatColor.BOLD + formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA")));
+            objective = board.registerNewObjective("nebula", "dummy", animatedPurple(title, animationFrame));
             objective.setDisplaySlot(DisplaySlot.SIDEBAR);
         }
-        objective.setDisplayName(hudColor("hud.scoreboard.title-color", ChatColor.DARK_PURPLE) + "" + ChatColor.BOLD
-                + formatRankText(plugin.getConfig().getString("hud.scoreboard.title", "NEBULA")));
+        objective.setDisplayName(animatedPurple(title, animationFrame));
         List<String> old = previousLines.getOrDefault(id, List.of());
 
         Runtime runtime = Runtime.getRuntime();
         String worldName = player.getWorld().equals(lobby.getWorld()) ? "Lobby" : player.getWorld().getName();
-        List<String> lines = new ArrayList<>();
         ChatColor labelColor = hudColor("hud.scoreboard.label-color", ChatColor.GRAY);
         ChatColor accentColor = hudColor("hud.scoreboard.accent-color", ChatColor.AQUA);
-        lines.add(ChatColor.DARK_GRAY + "----------------");
         String rank = getRank(player);
         String rankEntry = ChatColor.BLACK.toString();
         Team rankLine = board.getTeam("n_rankline");
         if (rankLine == null) rankLine = board.registerNewTeam("n_rankline");
         List<String> rankParts = splitLegacyText(rankPrefix(rank).trim(), 48);
-        rankLine.setPrefix(labelColor + "Rank: " + rankParts.get(0));
+        rankLine.setPrefix(animatedTint("Rank: ", labelColor, animationFrame) + rankParts.get(0));
         rankLine.setSuffix(rankParts.get(1));
         if (!rankLine.hasEntry(rankEntry)) rankLine.addEntry(rankEntry);
+
+        List<String> lines = new ArrayList<>();
+        lines.add(animatedTint("--------------------", ChatColor.DARK_GRAY, animationFrame));
+        lines.add(animatedTint("Online: ", labelColor, animationFrame) + animatedTint(
+                Bukkit.getOnlinePlayers().size() + "/20", accentColor, animationFrame + 2));
+        lines.add(animatedTint("RAM: ", labelColor, animationFrame + 1) + animatedTint(
+                gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB",
+                accentColor, animationFrame + 3));
+        lines.add(animatedTint("World: ", labelColor, animationFrame + 2) + animatedTint(worldName, accentColor, animationFrame + 4));
+        lines.add(animatedTint("Ping: ", labelColor, animationFrame + 3) + animatedTint(player.getPing() + "ms", accentColor, animationFrame + 5));
+        lines.add(animatedTint("Playtime: ", labelColor, animationFrame + 4) + animatedTint(
+                playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)), accentColor, animationFrame + 1));
         lines.add(rankEntry);
-        lines.add(labelColor + "Online: " + accentColor + Bukkit.getOnlinePlayers().size() + "/20");
-        lines.add(labelColor + "RAM: " + accentColor + gb(runtime.totalMemory() - runtime.freeMemory()) + "/" + gb(runtime.maxMemory()) + " GB");
-        lines.add(labelColor + "World: " + accentColor + worldName);
-        lines.add(labelColor + "Playtime: " + accentColor + playtime(player.getStatistic(Statistic.PLAY_ONE_MINUTE)));
+
         String brandEntry = ChatColor.DARK_BLUE.toString();
         Team brandLine = board.getTeam("n_brandline");
         if (brandLine == null) brandLine = board.registerNewTeam("n_brandline");
-        List<String> brandParts = splitLegacyText(ChatColor.LIGHT_PURPLE + "NEBULA NETWORK", 48);
+        List<String> brandParts = splitLegacyText(animatedPurple("✦ NEBULA NETWORK ✦", animationFrame), 48);
         brandLine.setPrefix(brandParts.get(0));
         brandLine.setSuffix(brandParts.get(1));
         if (!brandLine.hasEntry(brandEntry)) brandLine.addEntry(brandEntry);
         lines.add(brandEntry);
+
         Set<String> currentLines = new HashSet<>(lines);
         for (String oldLine : old) {
             if (!currentLines.contains(oldLine)) board.resetScores(oldLine);
@@ -343,6 +356,11 @@ public final class NebulaHud implements Listener {
             out.append(text.charAt(i));
         }
         return out.toString();
+    }
+
+    private String animatedTint(String text, ChatColor base, int frame) {
+        ChatColor[] palette = {base, ChatColor.LIGHT_PURPLE, ChatColor.AQUA, base, ChatColor.WHITE, ChatColor.GOLD};
+        return palette[Math.floorMod(frame, palette.length)] + text;
     }
 
     private List<String> splitLegacyText(String input, int firstLimit) {
