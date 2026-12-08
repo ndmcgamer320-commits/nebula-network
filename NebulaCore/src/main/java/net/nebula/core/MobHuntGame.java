@@ -370,7 +370,10 @@ public final class MobHuntGame implements Listener {
             Material material;
             try { material = Material.valueOf(args[2].toUpperCase(java.util.Locale.ROOT)); }
             catch (IllegalArgumentException ex) { sender.sendMessage(PREFIX + ChatColor.RED + "Unknown material."); return; }
-            if (!material.isItem() || material.isAir()) { sender.sendMessage(PREFIX + ChatColor.RED + "Choose an item material."); return; }
+            if (!material.isItem() || material.isAir() || !isHunterUtilityItem(material)) {
+                sender.sendMessage(PREFIX + ChatColor.RED + "Only supported utility, tracking, defensive and recovery items can be added.");
+                return;
+            }
             List<String> configured = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.hunter-tools"));
             if (configured.isEmpty()) configured = DEFAULT_HUNTER_TOOLS.stream().map(Enum::name).collect(Collectors.toCollection(ArrayList::new));
             List<String> disabled = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.disabled-hunter-tools"));
@@ -422,6 +425,10 @@ public final class MobHuntGame implements Listener {
         return disabled.stream().noneMatch(value -> value.equalsIgnoreCase(mob));
     }
 
+    private boolean isHunterUtilityItem(Material material) {
+        return DEFAULT_HUNTER_TOOLS.contains(material);
+    }
+
     private List<Material> hunterTools() {
         List<String> configured = plugin.getConfig().getStringList("mobhunt.hunter-tools");
         List<String> disabled = plugin.getConfig().getStringList("mobhunt.disabled-hunter-tools");
@@ -429,8 +436,8 @@ public final class MobHuntGame implements Listener {
                 : configured.stream().map(value -> {
                     try { return Material.valueOf(value.toUpperCase(java.util.Locale.ROOT)); }
                     catch (IllegalArgumentException ex) { return null; }
-                }).filter(java.util.Objects::nonNull).toList();
-        List<Material> result = source.stream().filter(m -> m.isItem() && m != Material.AIR
+                }).filter(java.util.Objects::nonNull).filter(this::isHunterUtilityItem).toList();
+        List<Material> result = source.stream().filter(this::isHunterUtilityItem).filter(m -> m.isItem() && m != Material.AIR
                 && disabled.stream().noneMatch(value -> value.equalsIgnoreCase(m.name()))).distinct().toList();
         return result.isEmpty() ? List.of(Material.GOLDEN_APPLE) : result;
     }
