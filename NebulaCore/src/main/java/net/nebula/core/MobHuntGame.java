@@ -1105,6 +1105,7 @@ public final class MobHuntGame implements Listener {
             case "AXOLOTL" -> "Regeneration burst and water survival";
             case "BAT" -> "Echolocation briefly blinds the hunter • flight";
             case "BEE" -> "Poison sting • flight";
+            case "PHANTOM" -> "Dive bomb attack • burns in daylight";
             case "BLAZE" -> "Shoots a small fireball • fire resistant";
             case "BREEZE" -> "Wind burst launches the hunter away";
             case "CAMEL" -> "Fast forward dash and leap";
@@ -1268,6 +1269,7 @@ public final class MobHuntGame implements Listener {
             case "AXOLOTL", "COW", "MOOSHROOM" -> "Healing / Cleanse";
             case "BEE" -> "Poison Sting";
             case "BLAZE" -> "Blaze Fireball";
+            case "PHANTOM" -> "Dive Bomb";
             case "BREEZE" -> "Wind Burst";
             case "CAMEL", "DONKEY", "HORSE", "MULE", "PIG", "PANDA" -> "Mob Dash";
             case "CAT", "OCELOT", "FOX" -> "Silent Pounce";
@@ -1544,6 +1546,12 @@ public final class MobHuntGame implements Listener {
                 fireball.setYield(0f);
                 player.getWorld().playSound(at, org.bukkit.Sound.ENTITY_BLAZE_SHOOT, 1f, 1f);
             }
+            case "PHANTOM" -> {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 50, 0, true, true, true));
+                player.setVelocity(player.getLocation().getDirection().normalize().multiply(0.9).setY(-0.35));
+                pushHunter(player, hunter, 12.0, 4.0, 0.95, 0.35);
+                player.getWorld().spawnParticle(org.bukkit.Particle.CLOUD, at.clone().add(0, 1, 0), 28, 0.6, 0.5, 0.6, 0.03);
+            }
             case "GHAST" -> {
                 Fireball fireball = player.launchProjectile(Fireball.class);
                 fireball.setIsIncendiary(false);
@@ -1567,7 +1575,7 @@ public final class MobHuntGame implements Listener {
             case "CHICKEN" -> {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 100, 0, true, true, true));
                 player.setVelocity(player.getVelocity().setY(0.65));
-                player.getWorld().spawnParticle(org.bukkit.Particle.FEATHER, at.clone().add(0, 1, 0), 24, 0.5, 0.5, 0.5, 0.04);
+                player.getWorld().spawnParticle(org.bukkit.Particle.CLOUD, at.clone().add(0, 1, 0), 24, 0.5, 0.5, 0.5, 0.04);
             }
             case "CREEPER" -> {
                 if (close) {
