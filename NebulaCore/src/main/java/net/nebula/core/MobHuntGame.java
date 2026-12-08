@@ -1140,7 +1140,7 @@ public final class MobHuntGame implements Listener {
             case "GHAST" -> "Shoots a non-incendiary fireball";
             case "GOAT" -> "Ram charge knocks the hunter back";
             case "HAPPY_GHAST" -> "Gliding flight and slow-fall burst";
-            case "HOGLIN", "ZOGLIN" -> "Heavy tusk charge";
+            case "HOGLIN" -> "Heavy tusk charge";
             case "IRON_GOLEM" -> "Ground slam with strong knockback";
             case "LLAMA" -> "Spit attack weakens the hunter";
             case "MAGMA_CUBE", "SLIME" -> "High bounce • magma cube resists fire";
