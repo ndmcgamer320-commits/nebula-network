@@ -1230,13 +1230,7 @@ public final class MobHuntGame implements Listener {
         };
     }
     private long abilityCooldown(String mob) {
-        return switch (mob) {
-            case "WARDEN", "GHAST", "CREEPER" -> 15000L;
-            case "ENDERMAN" -> 12000L;
-            case "BEE", "BLAZE" -> 10000L;
-            case "WITCH" -> 30000L;
-            default -> 0L;
-        };
+        return 8000L;
     }
     private void incrementStat(UUID id, String key, int amount) {
         String path = "players." + id;
@@ -1407,6 +1401,18 @@ public final class MobHuntGame implements Listener {
         active.abilityReadyAt.put(id, now + abilityCooldown(mob));
         Player hunter = active.hunter == null ? null : Bukkit.getPlayer(active.hunter);
         switch (mob) {
+            case "SHULKER" -> {
+                if (hunter != null && hunter.isOnline() && hunter.getWorld().equals(player.getWorld())
+                        && hunter.getLocation().distanceSquared(player.getLocation()) <= 144) {
+                    hunter.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 100, 0, true, true, true));
+                    hunter.getWorld().spawnParticle(org.bukkit.Particle.CLOUD, hunter.getLocation().add(0, 1, 0), 45, 0.7, 0.8, 0.7, 0.03);
+                    hunter.getWorld().playSound(hunter.getLocation(), org.bukkit.Sound.ENTITY_SHULKER_SHOOT, 1f, 0.8f);
+                    player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Shulker cloud hit the hunter!");
+                } else {
+                    active.abilityReadyAt.put(id, System.currentTimeMillis());
+                    player.sendMessage(PREFIX + ChatColor.RED + "The hunter is too far away.");
+                }
+            }
             case "ENDERMAN" -> {
                 Location origin = player.getLocation();
                 Location destination = null;
@@ -1990,14 +1996,62 @@ public final class MobHuntGame implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMobHuntShulkerHit(EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player hider) || !(event.getDamager() instanceof Player hunter)) return;
+        Match active = match;
+        if (active == null || active.ending || active.roundEnded || !active.hunter.equals(hunter.getUniqueId())
+                || !active.aliveHiders.contains(hider.getUniqueId())) return;
+        UUID id = hider.getUniqueId();
+        String mob = active.mobForms.getOrDefault(id, "PIG");
+        if (!"SHULKER".equals(mob) || !abilitiesEnabled(mob)) return;
+        long now = System.currentTimeMillis();
+        long ready = active.abilityReadyAt.getOrDefault(id, 0L);
+        if (now < ready) return;
+        active.abilityReadyAt.put(id, now + 8000L);
+        Location origin = hider.getLocation();
+        org.bukkit.util.Vector away = origin.toVector().subtract(hunter.getLocation().toVector());
+        if (away.lengthSquared() > 0.01) {
+            away.normalize().multiply(2.5);
+            Location escape = origin.clone().add(away);
+            if (escape.getBlock().isPassable() && escape.clone().add(0, 1, 0).getBlock().isPassable()
+                    && escape.clone().subtract(0, 1, 0).getBlock().getType().isSolid()) hider.teleport(escape);
+        }
+        hunter.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 100, 0, true, true, true));
+        hunter.getWorld().spawnParticle(org.bukkit.Particle.CLOUD, hunter.getLocation().add(0, 1, 0), 40, 0.7, 0.8, 0.7, 0.03);
+        hunter.getWorld().playSound(hunter.getLocation(), org.bukkit.Sound.ENTITY_SHULKER_SHOOT, 1f, 0.8f);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMobHuntSunlight(PlayerMoveEvent event) {
+        Match active = match;
+        Player player = event.getPlayer();
+        if (active == null || active.ending || active.roundEnded || !active.aliveHiders.contains(player.getUniqueId())) return;
+        if (event.getTo() == null || (event.getFrom().getBlockX() == event.getTo().getBlockX()
+                && event.getFrom().getBlockY() == event.getTo().getBlockY()
+                && event.getFrom().getBlockZ() == event.getTo().getBlockZ())) return;
+        String mob = active.mobForms.getOrDefault(player.getUniqueId(), "PIG");
+        if (!mob.equals("ZOMBIE") && !mob.equals("PHANTOM")) return;
+        if (!abilitiesEnabled(mob)) return;
+        long time = player.getWorld().getTime();
+        boolean daylight = time < 12300L && time > 0L && player.getWorld().getHighestBlockYAt(player.getLocation()) <= player.getLocation().getBlockY()
+                && player.getLocation().getBlock().getLightFromSky() >= 12;
+        ItemStack helmet = player.getInventory().getHelmet();
+        boolean protectedHead = helmet != null && !helmet.getType().isAir();
+        if (daylight && !protectedHead && !player.getWorld().isThundering() && player.getFireTicks() <= 0) {
+            player.setFireTicks(40);
+            player.getWorld().playSound(player.getLocation(), org.bukkit.Sound.ENTITY_ZOMBIE_AMBIENT, 0.35f, 1.5f);
+        }
+    }
+
     private void applyVanillaMobHit(Player mobPlayer, Player target, String mob) {
         if (!abilitiesEnabled(mob)) return;
         PotionEffect effect = switch (mob) {
             case "WITHER_SKELETON" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
             case "CAVE_SPIDER", "BEE", "BOGGED" -> new PotionEffect(PotionEffectType.POISON, 80, 0, true, true, true);
-            case "HUSK" -> new PotionEffect(PotionEffectType.HUNGER, 200, 0, true, true, true);
+            case "HUSK", "ZOMBIE", "ZOMBIE_HORSE", "ZOMBIE_NAUTILUS", "ZOMBIFIED_PIGLIN" -> new PotionEffect(PotionEffectType.HUNGER, 200, 0, true, true, true);
             case "STRAY" -> new PotionEffect(PotionEffectType.SLOWNESS, 100, 0, true, true, true);
-            case "SHULKER" -> new PotionEffect(PotionEffectType.LEVITATION, 40, 0, true, true, true);
+            case "SHULKER" -> new PotionEffect(PotionEffectType.LEVITATION, 100, 0, true, true, true);
             default -> null;
         };
         if (effect != null) {
