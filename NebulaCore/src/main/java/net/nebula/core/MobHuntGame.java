@@ -106,17 +106,18 @@ public final class MobHuntGame implements Listener {
     private static final String STATS_TITLE = ChatColor.DARK_GREEN + "Mob Hunt Statistics";
     private static final int HUNTER_HIDE_SECONDS = 30;
     private static final List<String> MOB_TYPES = List.of(
-            // One entry per base mob; no fish and no duplicate zombie/skeleton variants.
+            // One entry per base mob. Variant forms (Husk, Drowned, Parched, etc.)
+            // are consolidated; fish are intentionally excluded.
             "PIG", "COW", "SHEEP", "CHICKEN", "WOLF", "CAT", "FOX", "RABBIT", "VILLAGER",
             "IRON_GOLEM", "SNOW_GOLEM", "HORSE", "DONKEY", "MULE", "LLAMA", "POLAR_BEAR",
             "OCELOT", "MOOSHROOM", "SPIDER", "ENDERMAN", "CREEPER", "ZOMBIE", "SKELETON",
             "SLIME", "MAGMA_CUBE", "GHAST", "WARDEN", "GOAT", "PANDA", "BEE", "FROG", "TURTLE",
             "AXOLOTL", "CAMEL", "SNIFFER", "ALLAY", "ARMADILLO", "BLAZE", "PHANTOM",
-            "PILLAGER", "VINDICATOR", "EVOKER", "WITHER_SKELETON", "PIGLIN", "HOGLIN",
-            "STRIDER", "DOLPHIN", "SHULKER", "BREEZE", "WITCH", "RAVAGER", "VEX",
-            "ZOMBIFIED_PIGLIN", "BAT", "SILVERFISH", "ENDERMITE", "SQUID", "GLOW_SQUID",
-            "GUARDIAN", "HAPPY_GHAST", "NAUTILUS", "WANDERING_TRADER", "WITHER",
-            "ENDER_DRAGON", "ZOGLIN", "TADPOLE", "ILLUSIONER"
+            "PILLAGER", "VINDICATOR", "EVOKER", "PIGLIN", "HOGLIN", "STRIDER",
+            "DOLPHIN", "SHULKER", "BREEZE", "WITCH", "RAVAGER", "VEX", "BAT",
+            "SILVERFISH", "ENDERMITE", "SQUID", "GLOW_SQUID", "GUARDIAN",
+            "HAPPY_GHAST", "NAUTILUS", "WANDERING_TRADER", "WITHER", "ENDER_DRAGON",
+            "TADPOLE", "ILLUSIONER", "COPPER_GOLEM", "CREAKING"
     );
     private static final List<Material> DEFAULT_HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
@@ -144,7 +145,6 @@ public final class MobHuntGame implements Listener {
     private boolean queueAccelerated;
     private Match match;
     private boolean ready;
-    private boolean arenaRegenerating;
     private int arenaBaseY;
     private int arenaCenterX;
     private int arenaCenterZ;
@@ -188,7 +188,7 @@ public final class MobHuntGame implements Listener {
         buildVillage();
         createPracticeWorld();
         spawnLobbyNpc();
-        Bukkit.getScheduler().runTaskTimer(plugin, this::tickSunlightBurn, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tickMobTraits, 20L, 20L);
         ready = true;
         plugin.getLogger().info("Mob Hunt is ready. Village arena: " + WORLD_NAME);
     }
@@ -956,7 +956,7 @@ public final class MobHuntGame implements Listener {
         player.setFlying(false);
         player.setFlySpeed(0.1f);
         switch (mob) {
-            case "ALLAY", "BAT", "BEE", "BLAZE", "GHAST", "PHANTOM", "PARROT", "VEX", "HAPPY_GHAST" -> {
+            case "ALLAY", "BAT", "BEE", "BLAZE", "GHAST", "PHANTOM", "PARROT", "VEX", "HAPPY_GHAST", "ENDER_DRAGON" -> {
                 player.setAllowFlight(true);
                 player.setFlying(true);
                 player.setFlySpeed(mob.equals("GHAST") ? 0.05f : 0.07f);
@@ -968,7 +968,7 @@ public final class MobHuntGame implements Listener {
                     player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ROUND_SECONDS * 20, 1, false, false, true));
             case "HORSE", "DONKEY", "MULE", "LLAMA", "CAT", "FOX", "OCELOT", "WOLF", "PANDA", "STRIDER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, ROUND_SECONDS * 20, 0, false, false, true));
-            case "TURTLE", "AXOLOTL", "DOLPHIN", "SQUID", "GLOW_SQUID", "NAUTILUS" ->
+            case "TURTLE", "AXOLOTL", "DOLPHIN", "SQUID", "GLOW_SQUID", "NAUTILUS", "GUARDIAN" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, ROUND_SECONDS * 20, 0, false, false, true));
             case "WITHER_SKELETON", "WITHER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
@@ -1102,6 +1102,8 @@ public final class MobHuntGame implements Listener {
     private String mobDescription(String mob) {
         return switch (mob) {
             case "ALLAY" -> "Echo pulse reveals the hunter • controlled flight";
+            case "COPPER_GOLEM" -> "Button pulse reveals the hunter";
+            case "CREAKING" -> "Stands firm when watched • vanishes when unseen";
             case "ARMADILLO", "TURTLE" -> "Protective shell grants resistance";
             case "AXOLOTL" -> "Regeneration burst and water survival";
             case "BAT" -> "Echolocation briefly blinds the hunter • flight";
@@ -1163,9 +1165,9 @@ public final class MobHuntGame implements Listener {
         if (filter == null || filter.isBlank() || filter.equalsIgnoreCase("all")) return true;
         String value = mob.toLowerCase(java.util.Locale.ROOT);
         String f = filter.toLowerCase(java.util.Locale.ROOT);
-        if (f.equals("passive")) return !Set.of("CREEPER","ZOMBIE","HUSK","DROWNED","SKELETON","STRAY","SPIDER","CAVE_SPIDER","ENDERMAN","BLAZE","PHANTOM","WARDEN","SILVERFISH","ENDERMITE","PILLAGER","VINDICATOR","EVOKER","HOGLIN","BOGGED","MAGMA_CUBE","GHAST").contains(mob);
-        if (f.equals("hostile")) return Set.of("CREEPER","ZOMBIE","HUSK","DROWNED","SKELETON","STRAY","SPIDER","CAVE_SPIDER","ENDERMAN","BLAZE","PHANTOM","WARDEN","SILVERFISH","ENDERMITE","PILLAGER","VINDICATOR","EVOKER","HOGLIN","BOGGED","MAGMA_CUBE","GHAST").contains(mob);
-        if (f.equals("special")) return Set.of("WARDEN","ALLAY","BREEZE","SHULKER","SNIFFER","SNIFFER","ARMADILLO","CAMEL","MOOSHROOM","STRIDER","GOAT","AXOLOTL","DOLPHIN").contains(mob);
+        if (f.equals("passive")) return !Set.of("CREEPER","ZOMBIE","SKELETON","SPIDER","ENDERMAN","BLAZE","PHANTOM","WARDEN","SILVERFISH","ENDERMITE","PILLAGER","VINDICATOR","EVOKER","HOGLIN","MAGMA_CUBE","GHAST","CREAKING").contains(mob);
+        if (f.equals("hostile")) return Set.of("CREEPER","ZOMBIE","SKELETON","SPIDER","ENDERMAN","BLAZE","PHANTOM","WARDEN","SILVERFISH","ENDERMITE","PILLAGER","VINDICATOR","EVOKER","HOGLIN","MAGMA_CUBE","GHAST","CREAKING").contains(mob);
+        if (f.equals("special")) return Set.of("WARDEN","ALLAY","BREEZE","SHULKER","SNIFFER","ARMADILLO","CAMEL","MOOSHROOM","STRIDER","GOAT","AXOLOTL","DOLPHIN","COPPER_GOLEM","CREAKING").contains(mob);
         return value.contains(f);
     }
     @EventHandler
@@ -1270,6 +1272,8 @@ public final class MobHuntGame implements Listener {
             case "AXOLOTL", "COW", "MOOSHROOM" -> "Healing / Cleanse";
             case "BEE" -> "Poison Sting";
             case "BLAZE" -> "Blaze Fireball";
+            case "COPPER_GOLEM" -> "Copper Button Pulse";
+            case "CREAKING" -> "Creaking Stalk";
             case "PHANTOM" -> "Dive Bomb";
             case "BREEZE" -> "Wind Burst";
             case "CAMEL", "DONKEY", "HORSE", "MULE", "PIG", "PANDA" -> "Mob Dash";
@@ -1506,6 +1510,18 @@ public final class MobHuntGame implements Listener {
                 player.setFlying(true);
                 player.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 100, 0, true, true, true));
                 player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 100, 0, true, true, true));
+            }
+            case "COPPER_GOLEM" -> {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 80, 1, true, true, true));
+                if (hunterInRange(player, hunter, 24.0)) hunter.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 60, 0, true, true, true));
+                player.getWorld().playSound(at, org.bukkit.Sound.BLOCK_STONE_BUTTON_CLICK_ON, 0.9f, 1.4f);
+                player.getWorld().spawnParticle(org.bukkit.Particle.CRIT, at.clone().add(0, 1, 0), 24, 0.5, 0.5, 0.5, 0.03);
+            }
+            case "CREAKING" -> {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 60, 0, true, false, true));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 80, 1, true, true, true));
+                if (hunterInRange(player, hunter, 10.0)) hunter.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 40, 0, true, true, true));
+                player.getWorld().spawnParticle(org.bukkit.Particle.CLOUD, at.clone().add(0, 1, 0), 24, 0.5, 0.5, 0.5, 0.02);
             }
             case "ARMADILLO", "TURTLE" -> {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 100, 1, true, true, true));
@@ -1934,62 +1950,8 @@ public final class MobHuntGame implements Listener {
         // Keep the manually maintained village and player edits persistent between matches.
     }
 
-    private void regenerateVillageArena() {
-        if (world == null || arenaRegenerating) return;
-        arenaRegenerating = true;
-        // Rebuild the complete arena footprint. If anyone is still inside, wait
-        // rather than cancelling the reset and leaving the village damaged.
-        List<int[]> chunks = new ArrayList<>();
-        int centerChunkX = arenaCenterX >> 4;
-        int centerChunkZ = arenaCenterZ >> 4;
-        for (int x = centerChunkX - 5; x <= centerChunkX + 5; x++) {
-            for (int z = centerChunkZ - 5; z <= centerChunkZ + 5; z++) {
-                chunks.add(new int[]{x, z});
-            }
-        }
-        new BukkitRunnable() {
-            private int index = 0;
-            private int waitedTicks = 0;
-            @Override public void run() {
-                if (world == null) {
-                    arenaRegenerating = false;
-                    cancel();
-                    return;
-                }
-                if (!world.getPlayers().isEmpty()) {
-                    waitedTicks++;
-                    if (waitedTicks > 600) {
-                        for (Player remaining : new ArrayList<>(world.getPlayers())) {
-                            remaining.teleport(lobby);
-                            remaining.sendMessage(PREFIX + ChatColor.YELLOW + "The village is resetting; you were returned to the lobby.");
-                        }
-                        waitedTicks = 0;
-                    }
-                    return;
-                }
-                if (index >= chunks.size()) {
-                    world.getChunkAt(arenaCenterX >> 4, arenaCenterZ >> 4).load(true);
-                    arenaBaseY = world.getHighestBlockYAt(arenaCenterX, arenaCenterZ);
-                    world.setSpawnLocation(arenaCenterX, arenaBaseY + 1, arenaCenterZ);
-                    WorldBorder border = world.getWorldBorder();
-                    border.setCenter(arenaCenterX + 0.5, arenaCenterZ + 0.5);
-                    border.setSize(160.0);
-                    border.setDamageBuffer(0.0);
-                    border.setDamageAmount(0.0);
-                    arenaRegenerating = false;
-                    cancel();
-                    plugin.getLogger().info("Mob Hunt village arena regenerated from its fixed seed (" + chunks.size() + " chunks).");
-                    return;
-                }
-                int[] chunk = chunks.get(index++);
-                world.getChunkAt(chunk[0], chunk[1]).load(true);
-                if (!world.regenerateChunk(chunk[0], chunk[1])) {
-                    plugin.getLogger().warning("Could not regenerate Mob Hunt chunk " + chunk[0] + "," + chunk[1]);
-                }
-            }
-        }.runTaskTimer(plugin, 20L, 1L);
-    }
-
+    // Mob Hunt arenas are persistent player maps and are never regenerated
+    // when a round or match ends.
     private void abortMatch(Match active, String reason) {
         if (active == null || active.ending) return;
         broadcastToMatch(active, ChatColor.RED + reason);
@@ -2322,8 +2284,11 @@ public final class MobHuntGame implements Listener {
         applySunlightBurn(event.getPlayer());
     }
 
-    private void tickSunlightBurn() {
-        for (Player player : Bukkit.getOnlinePlayers()) applySunlightBurn(player);
+    private void tickMobTraits() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            applySunlightBurn(player);
+            applyCreakingTrait(player);
+        }
     }
 
     private void applySunlightBurn(Player player) {
@@ -2343,6 +2308,31 @@ public final class MobHuntGame implements Listener {
         if (daylight && !protectedHead && !currentWorld.hasStorm() && !currentWorld.isThundering()) {
             player.setFireTicks(40);
             currentWorld.playSound(location, org.bukkit.Sound.ENTITY_ZOMBIE_AMBIENT, 0.35f, 1.5f);
+        }
+    }
+
+    private boolean hunterIsLookingAt(Player hunter, Player hider) {
+        if (hunter == null || !hunter.isOnline() || !hunter.getWorld().equals(hider.getWorld())
+                || hunter.getLocation().distanceSquared(hider.getLocation()) > 24.0 * 24.0
+                || !hunter.hasLineOfSight(hider)) return false;
+        org.bukkit.util.Vector toTarget = hider.getEyeLocation().toVector().subtract(hunter.getEyeLocation().toVector());
+        if (toTarget.lengthSquared() < 0.001) return true;
+        return hunter.getEyeLocation().getDirection().normalize().dot(toTarget.normalize()) >= 0.94;
+    }
+
+    private void applyCreakingTrait(Player player) {
+        Match active = practiceSessions.getOrDefault(player.getUniqueId(), match);
+        if (active == null || active.ending || active.roundEnded
+                || !active.aliveHiders.contains(player.getUniqueId())
+                || !"CREAKING".equals(active.mobForms.get(player.getUniqueId()))
+                || !abilitiesEnabled("CREAKING")) return;
+        Player hunter = active.hunter == null ? null : Bukkit.getPlayer(active.hunter);
+        if (hunterIsLookingAt(hunter, player)) {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 40, 0, true, false, true));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 2, true, false, true));
+        } else {
+            player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 40, 0, true, false, true));
+            player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 40, 0, true, false, true));
         }
     }
 
