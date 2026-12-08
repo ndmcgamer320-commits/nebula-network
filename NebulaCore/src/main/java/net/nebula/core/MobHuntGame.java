@@ -115,9 +115,17 @@ public final class MobHuntGame implements Listener {
             "AXOLOTL", "CAMEL", "SNIFFER", "ALLAY", "ARMADILLO", "BLAZE", "PHANTOM",
             "PILLAGER", "VINDICATOR", "EVOKER", "PIGLIN", "HOGLIN", "STRIDER",
             "DOLPHIN", "SHULKER", "BREEZE", "WITCH", "RAVAGER", "VEX", "BAT",
-            "SILVERFISH", "ENDERMITE", "SQUID", "GLOW_SQUID", "GUARDIAN",
-            "HAPPY_GHAST", "NAUTILUS", "WANDERING_TRADER", "WITHER", "ENDER_DRAGON",
-            "TADPOLE", "ILLUSIONER", "COPPER_GOLEM", "CREAKING"
+            "SILVERFISH", "ENDERMITE", "SQUID", "GLOW_SQUID",
+            "HAPPY_GHAST", "NAUTILUS", "WANDERING_TRADER", "TADPOLE",
+            "ILLUSIONER", "COPPER_GOLEM", "CREAKING", "PIGLIN_BRUTE", "ZOGLIN"
+    );
+    private static final Set<String> EXCLUDED_MOB_TYPES = Set.of(
+            "ENDER_DRAGON", "WITHER", "GUARDIAN", "ELDER_GUARDIAN",
+            "COD", "SALMON", "PUFFERFISH", "TROPICAL_FISH",
+            "HUSK", "DROWNED", "ZOMBIE_VILLAGER", "ZOMBIFIED_PIGLIN",
+            "ZOMBIE_HORSE", "ZOMBIE_NAUTILUS", "CAMEL_HUSK",
+            "PARCHED", "BOGGED", "STRAY", "WITHER_SKELETON",
+            "CAVE_SPIDER", "SKELETON_HORSE", "TRADER_LLAMA", "GIANT", "PARROT"
     );
     private static final List<Material> DEFAULT_HUNTER_TOOLS = List.of(
             Material.GOLDEN_APPLE, Material.ENCHANTED_GOLDEN_APPLE, Material.POTION,
@@ -253,10 +261,15 @@ public final class MobHuntGame implements Listener {
 
     private List<String> allMobTypes() {
         LinkedHashSet<String> all = new LinkedHashSet<>();
-        for (String candidate : MOB_TYPES) { try { EntityType.valueOf(candidate); DisguiseType.valueOf(candidate); all.add(candidate); } catch (IllegalArgumentException ignored) { } }
+        for (String candidate : MOB_TYPES) {
+            if (EXCLUDED_MOB_TYPES.contains(candidate)) continue;
+            try { EntityType.valueOf(candidate); DisguiseType.valueOf(candidate); all.add(candidate); }
+            catch (IllegalArgumentException ignored) { }
+        }
         for (String extra : plugin.getConfig().getStringList("mobhunt.extra-mobs")) {
             try {
                 String mob = EntityType.valueOf(extra.toUpperCase(java.util.Locale.ROOT)).name();
+                if (EXCLUDED_MOB_TYPES.contains(mob)) continue;
                 DisguiseType.valueOf(mob);
                 all.add(mob);
             } catch (IllegalArgumentException ignored) { }
@@ -338,8 +351,16 @@ public final class MobHuntGame implements Listener {
             List<String> extra = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.extra-mobs"));
             List<String> disabled = new ArrayList<>(plugin.getConfig().getStringList("mobhunt.disabled-mobs"));
             if (action.equals("add")) {
+                if (EXCLUDED_MOB_TYPES.contains(mobName)) {
+                    sender.sendMessage(PREFIX + ChatColor.RED + "That mob is excluded from the Mob Hunt roster.");
+                    return;
+                }
                 try {
                     String name = EntityType.valueOf(mobName).name();
+                    if (EXCLUDED_MOB_TYPES.contains(name)) {
+                        sender.sendMessage(PREFIX + ChatColor.RED + "That mob is excluded from the Mob Hunt roster.");
+                        return;
+                    }
                     DisguiseType.valueOf(name);
                     if (!extra.contains(name) && !MOB_TYPES.contains(name)) extra.add(name);
                     disabled.removeIf(v -> v.equalsIgnoreCase(name));
@@ -949,7 +970,7 @@ public final class MobHuntGame implements Listener {
         player.setFlying(false);
         player.setFlySpeed(0.1f);
         switch (mob) {
-            case "ALLAY", "BAT", "BEE", "BLAZE", "GHAST", "PHANTOM", "PARROT", "VEX", "HAPPY_GHAST", "ENDER_DRAGON" -> {
+            case "ALLAY", "BAT", "BEE", "BLAZE", "GHAST", "PHANTOM", "VEX", "HAPPY_GHAST" -> {
                 player.setAllowFlight(true);
                 player.setFlying(true);
                 player.setFlySpeed(mob.equals("GHAST") ? 0.05f : 0.07f);
@@ -961,9 +982,9 @@ public final class MobHuntGame implements Listener {
                     player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, ROUND_SECONDS * 20, 1, false, false, true));
             case "HORSE", "DONKEY", "MULE", "LLAMA", "CAT", "FOX", "OCELOT", "WOLF", "PANDA", "STRIDER" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, ROUND_SECONDS * 20, 0, false, false, true));
-            case "TURTLE", "AXOLOTL", "DOLPHIN", "SQUID", "GLOW_SQUID", "NAUTILUS", "GUARDIAN" ->
+            case "TURTLE", "AXOLOTL", "DOLPHIN", "SQUID", "GLOW_SQUID", "NAUTILUS" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, ROUND_SECONDS * 20, 0, false, false, true));
-            case "WITHER_SKELETON", "WITHER" ->
+            case "WITHER_SKELETON" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, ROUND_SECONDS * 20, 0, false, false, true));
             case "WARDEN" ->
                     player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, ROUND_SECONDS * 20, 0, false, false, true));
@@ -1111,7 +1132,6 @@ public final class MobHuntGame implements Listener {
             case "CREEPER" -> "Short-range blast without block damage";
             case "DOLPHIN", "NAUTILUS" -> "Aquatic speed and breathing burst";
             case "DONKEY", "HORSE", "MULE" -> "Mounted-style sprint and jump";
-            case "ENDER_DRAGON" -> "Dragon shockwave pushes the hunter away";
             case "ENDERMAN" -> "Short-range safe teleport";
             case "ENDERMITE", "SILVERFISH" -> "Burrow-style vanish and speed burst";
             case "EVOKER" -> "Evoker fang strike";
@@ -1119,7 +1139,6 @@ public final class MobHuntGame implements Listener {
             case "FROG", "RABBIT" -> "High leap • frog can slow the hunter";
             case "GHAST" -> "Shoots a non-incendiary fireball";
             case "GOAT" -> "Ram charge knocks the hunter back";
-            case "GUARDIAN" -> "Guardian beam strike";
             case "HAPPY_GHAST" -> "Gliding flight and slow-fall burst";
             case "HOGLIN", "ZOGLIN" -> "Heavy tusk charge";
             case "IRON_GOLEM" -> "Ground slam with strong knockback";
@@ -1129,7 +1148,9 @@ public final class MobHuntGame implements Listener {
             case "PANDA" -> "Rolling charge knocks the hunter away";
             case "PARROT" -> "Fast flight and echo reveal";
             case "PIG" -> "Short sprint burst";
-            case "PIGLIN", "ZOMBIFIED_PIGLIN" -> "Aggressive melee surge";
+            case "PIGLIN" -> "Gold-fueled sprint and resistance burst";
+            case "PIGLIN_BRUTE" -> "Brute's heavy strike and knockback";
+            case "ZOGLIN" -> "Relentless tusk charge";
             case "PILLAGER", "SKELETON" -> "Ranged arrow shot";
             case "POLAR_BEAR" -> "Roar briefly slows the hunter";
             case "RAVAGER" -> "Heavy charge with knockback";
@@ -1147,7 +1168,6 @@ public final class MobHuntGame implements Listener {
             case "WARDEN" -> "Sonic boom";
             case "WITCH" -> "Restocks poison, slowness, weakness and harming potions";
             case "WOLF" -> "Bite attack";
-            case "WITHER" -> "Wither pulse";
             case "ZOMBIE" -> "Hunger hit • burns in daylight";
             case "ILLUSIONER" -> "Blindness trick and invisibility";
             default -> "Vanilla-inspired mob skill";
@@ -1274,17 +1294,16 @@ public final class MobHuntGame implements Listener {
             case "CHICKEN" -> "Flutter Jump";
             case "CREEPER" -> "Creeper Blast";
             case "DOLPHIN", "NAUTILUS", "TADPOLE" -> "Aquatic Rush";
-            case "ENDER_DRAGON" -> "Dragon Shockwave";
             case "ENDERMAN" -> "Short-range Teleport";
             case "ENDERMITE", "SILVERFISH" -> "Burrow Dash";
             case "EVOKER" -> "Fang Strike";
             case "FROG", "RABBIT", "SLIME", "MAGMA_CUBE" -> "High Leap";
             case "GHAST" -> "Ghast Fireball";
             case "GOAT", "HOGLIN", "RAVAGER", "ZOGLIN" -> "Ram Charge";
-            case "GUARDIAN" -> "Guardian Beam";
             case "IRON_GOLEM" -> "Ground Slam";
             case "LLAMA", "SNOW_GOLEM" -> "Ranged Spit";
-            case "PIGLIN", "VINDICATOR", "WITHER_SKELETON", "ZOMBIFIED_PIGLIN" -> "Heavy Strike";
+            case "PIGLIN", "VINDICATOR" -> "Heavy Strike";
+            case "PIGLIN_BRUTE" -> "Brute Smash";
             case "PILLAGER", "SKELETON" -> "Arrow Shot";
             case "POLAR_BEAR", "WOLF" -> "Roar / Bite";
             case "SHULKER" -> "Levitation Cloud";
@@ -1296,7 +1315,6 @@ public final class MobHuntGame implements Listener {
             case "VILLAGER", "WANDERING_TRADER" -> "Bell Alarm";
             case "WARDEN" -> "Sonic Boom";
             case "WITCH" -> "Potion Restock";
-            case "WITHER" -> "Wither Pulse";
             case "ZOMBIE" -> "Hunger Wave";
             case "ILLUSIONER" -> "Blindness Trick";
             default -> "Vanilla Mob Skill";
@@ -1659,13 +1677,6 @@ public final class MobHuntGame implements Listener {
                 pushHunter(player, hunter, 7.0, mob.equals("RAVAGER") ? 5.0 : 3.0, mob.equals("RAVAGER") ? 1.3 : 1.0, 0.5);
                 player.getWorld().playSound(at, org.bukkit.Sound.ENTITY_GOAT_RAM_IMPACT, 0.9f, 0.8f);
             }
-            case "GUARDIAN" -> {
-                if (close) {
-                    hunter.damage(4.0, player);
-                    hunter.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 0, true, true, true));
-                    hunter.getWorld().spawnParticle(org.bukkit.Particle.CRIT, hunter.getEyeLocation(), 18, 0.25, 0.25, 0.25, 0.02);
-                }
-            }
             case "IRON_GOLEM" -> {
                 pushHunter(player, hunter, 8.0, 5.0, 1.25, 0.75);
                 player.getWorld().spawnParticle(org.bukkit.Particle.CLOUD, at, 35, 1.0, 0.2, 1.0, 0.06);
@@ -1674,9 +1685,14 @@ public final class MobHuntGame implements Listener {
                 org.bukkit.entity.Snowball spit = player.launchProjectile(org.bukkit.entity.Snowball.class);
                 spit.setVelocity(player.getLocation().getDirection().normalize().multiply(1.5));
             }
-            case "PIGLIN", "VINDICATOR", "WITHER_SKELETON", "ZOMBIFIED_PIGLIN" -> {
+            case "PIGLIN", "VINDICATOR" -> {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 50, 0, true, true, true));
                 pushHunter(player, hunter, 5.0, 3.0, 0.8, 0.25);
+            }
+            case "PIGLIN_BRUTE" -> {
+                player.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 70, 0, true, true, true));
+                pushHunter(player, hunter, 6.0, 4.0, 1.0, 0.4);
+                player.getWorld().spawnParticle(org.bukkit.Particle.CRIT, at.clone().add(0, 1, 0), 24, 0.5, 0.5, 0.5, 0.03);
             }
             case "PILLAGER", "SKELETON" -> {
                 org.bukkit.entity.Arrow arrow = player.launchProjectile(org.bukkit.entity.Arrow.class);
@@ -1752,17 +1768,6 @@ public final class MobHuntGame implements Listener {
                     hunter.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 0, true, true, true));
                 }
                 player.getWorld().playSound(at, org.bukkit.Sound.ENTITY_WOLF_GROWL, 0.8f, 1.2f);
-            }
-            case "WITHER" -> {
-                if (close) {
-                    hunter.addPotionEffect(new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true));
-                    hunter.damage(4.0, player);
-                }
-                player.getWorld().spawnParticle(org.bukkit.Particle.SMOKE, at.clone().add(0, 1, 0), 28, 0.7, 0.7, 0.7, 0.03);
-            }
-            case "ENDER_DRAGON" -> {
-                pushHunter(player, hunter, 16.0, 6.0, 1.35, 0.65);
-                player.getWorld().spawnParticle(org.bukkit.Particle.DRAGON_BREATH, at.clone().add(0, 1, 0), 30, 0.8, 0.6, 0.8, 0.02);
             }
             case "ZOMBIE" -> {
                 if (close) hunter.addPotionEffect(new PotionEffect(PotionEffectType.HUNGER, 120, 0, true, true, true));
@@ -2332,11 +2337,10 @@ public final class MobHuntGame implements Listener {
     private void applyVanillaMobHit(Player mobPlayer, Player target, String mob) {
         if (!abilitiesEnabled(mob)) return;
         PotionEffect effect = switch (mob) {
-            case "WITHER_SKELETON", "WITHER" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
+            case "WITHER_SKELETON" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
             case "BEE" -> new PotionEffect(PotionEffectType.POISON, 80, 0, true, true, true);
             case "ZOMBIE" -> new PotionEffect(PotionEffectType.HUNGER, 120, 0, true, true, true);
             case "SHULKER" -> new PotionEffect(PotionEffectType.LEVITATION, 100, 0, true, true, true);
-            case "GUARDIAN" -> new PotionEffect(PotionEffectType.SLOWNESS, 60, 0, true, true, true);
             default -> null;
         };
         if (effect != null) {
