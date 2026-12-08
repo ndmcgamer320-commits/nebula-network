@@ -447,7 +447,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (isSurvivalWorld(savedWorld)) {
             Location savedLocation = getLastSurvivalLocation(player, savedWorld);
             Bukkit.getScheduler().runTaskLater(this, () -> {
-                if (!player.isOnline() || !savedWorld.isWorldLoaded(savedWorld.getChunkAt(savedLocation).getChunkKey())) return;
+                if (!player.isOnline() || Bukkit.getWorld(savedWorld.getName()) == null) return;
                 player.setGameMode(org.bukkit.GameMode.SURVIVAL);
                 player.setAllowFlight(false);
                 player.setFlying(false);
