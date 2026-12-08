@@ -253,8 +253,19 @@ public final class MobHuntGame implements Listener {
         }
     }
 
+    private int mobHideSeconds() { return Math.max(5, Math.min(120, plugin.getConfig().getInt("mobhunt.hide-seconds", HUNTER_HIDE_SECONDS))); }
+    private int mobRoundSeconds() { return Math.max(60, Math.min(900, plugin.getConfig().getInt("mobhunt.round-seconds", ROUND_SECONDS))); }
+    private int mobPickSeconds() { return Math.max(5, Math.min(60, plugin.getConfig().getInt("mobhunt.pick-seconds", MOB_PICK_SECONDS))); }
+    private int hunterLives() { return Math.max(1, Math.min(10, plugin.getConfig().getInt("mobhunt.hunter-lives", HUNTER_LIVES))); }
+    private int flyHighLimit() { return Math.max(5, Math.min(100, plugin.getConfig().getInt("mobhunt.fly-high-limit", CAMP_HIGH_LIMIT))); }
+    private boolean abilitiesEnabled(String mob) {
+        if (!plugin.getConfig().getBoolean("mobhunt.abilities-enabled", true)) return false;
+        return plugin.getConfig().getStringList("mobhunt.disabled-abilities").stream().noneMatch(v -> v.equalsIgnoreCase(mob));
+    }
+
     private List<String> allMobTypes() {
-        LinkedHashSet<String> all = new LinkedHashSet<>(MOB_TYPES);
+        LinkedHashSet<String> all = new LinkedHashSet<>();
+        for (String candidate : MOB_TYPES) { try { EntityType.valueOf(candidate); DisguiseType.valueOf(candidate); all.add(candidate); } catch (IllegalArgumentException ignored) { } }
         for (String extra : plugin.getConfig().getStringList("mobhunt.extra-mobs")) {
             try {
                 String mob = EntityType.valueOf(extra.toUpperCase(java.util.Locale.ROOT)).name();
@@ -676,7 +687,7 @@ public final class MobHuntGame implements Listener {
         active.selectedTools.clear();
         active.mobForms.clear();
         active.mobPickPending.clear();
-        active.hunterLives = HUNTER_LIVES;
+        active.hunterLives = hunterLives();
 
         List<UUID> candidates = new ArrayList<>(active.players);
         candidates.removeIf(id -> Bukkit.getPlayer(id) == null || !Bukkit.getPlayer(id).isOnline());
@@ -686,7 +697,7 @@ public final class MobHuntGame implements Listener {
         }
         active.hunter = candidates.get(random.nextInt(candidates.size()));
         active.hunterLocked = true;
-        active.secondsLeft = ROUND_SECONDS;
+        active.secondsLeft = mobRoundSeconds();
         active.hunterLives = HUNTER_LIVES;
         Player hunter = active.hunter == null ? null : Bukkit.getPlayer(active.hunter);
         for (UUID id : candidates) {
@@ -739,7 +750,7 @@ public final class MobHuntGame implements Listener {
                     currentHunter.sendTitle(ChatColor.GOLD + "GO!", ChatColor.GRAY + "Defeat the hiders!", 0, 25, 5);
                     currentHunter.sendMessage(PREFIX + "Your tools are ready. Defeat the hiders! You have 3 lives.");
                 }
-            }, HUNTER_HIDE_SECONDS * 20L);
+            }, mobHideSeconds() * 20L);
         }
         active.mobPickEndsAt = System.currentTimeMillis() + MOB_PICK_SECONDS * 1000L;
         active.mobPickTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -929,13 +940,13 @@ public final class MobHuntGame implements Listener {
             // from the hider's own client. This preserves the normal Steve first-person
             // camera, hand rendering, mouse look and player movement without a mob model
             // clipping through the camera.
-            disguise.setSelfDisguiseVisible(true);
+            disguise.setSelfDisguiseVisible(false);
             DisguiseAPI.disguiseToAll(player, disguise);
         } catch (IllegalArgumentException ex) {
             MobDisguise fallback = new MobDisguise(DisguiseType.PIG, true);
             fallback.setScalePlayerToDisguise(true);
             fallback.setModifyBoundingBox(true);
-            fallback.setSelfDisguiseVisible(true);
+            fallback.setSelfDisguiseVisible(false);
             DisguiseAPI.disguiseToAll(player, fallback);
             plugin.getLogger().warning("Mob Hunt disguise type " + mobName + " is unavailable; using PIG.");
         }
@@ -946,6 +957,7 @@ public final class MobHuntGame implements Listener {
      * distinct player-reproducible vanilla trait receive no invented power.
      */
     private void applyMobAbility(Player player, String mob) {
+        if (!abilitiesEnabled(mob)) return;
         player.setAllowFlight(false);
         player.setFlying(false);
         player.setFlySpeed(0.1f);
@@ -1134,7 +1146,7 @@ public final class MobHuntGame implements Listener {
                 safe.setY(localGroundY + 1.0);
                 hider.teleport(safe);
                 hider.sendMessage(PREFIX + ChatColor.RED + "Anti-camping: underground hiding is disabled.");
-            } else if (hider.getLocation().getY() > localGroundY + CAMP_HIGH_LIMIT && hunter != null) {
+            } else if (hider.getLocation().getY() > localGroundY + flyHighLimit() && hunter != null) {
                 ItemStack bow = named(Material.BOW, ChatColor.GOLD + "Anti-Camp Flame Bow", "Power III • Flame", "Granted while a hider stays above the village.");
                 bow.addEnchantment(Enchantment.POWER, 3);
                 bow.addEnchantment(Enchantment.FLAME, 1);
@@ -1497,7 +1509,7 @@ public final class MobHuntGame implements Listener {
         if (hunter == null || !hunter.isOnline() || !hunter.getWorld().equals(world) || active.secondsLeft > 30) return;
         ItemStack tracker = named(Material.COMPASS, ChatColor.AQUA + "Hider Tracker",
                 "Points toward the nearest hider • Final 30 seconds");
-        hunter.getInventory().setItem(0, tracker);
+        hunter.getInventory().setItem(1, tracker);
         Player nearest = null;
         double distance = Double.MAX_VALUE;
         for (UUID id : active.aliveHiders) {
@@ -1933,6 +1945,7 @@ public final class MobHuntGame implements Listener {
     }
 
     private void applyVanillaMobHit(Player mobPlayer, Player target, String mob) {
+        if (!abilitiesEnabled(mob)) return;
         PotionEffect effect = switch (mob) {
             case "WITHER_SKELETON" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
             case "CAVE_SPIDER", "BEE", "BOGGED" -> new PotionEffect(PotionEffectType.POISON, 80, 0, true, true, true);
@@ -2049,7 +2062,7 @@ public final class MobHuntGame implements Listener {
         // pre-game snapshot now so disconnecting cannot save a temporary kit.
         PlayerSnapshot practiceSnapshot = practiceSnapshots.remove(id);
         if (practiceSessions.remove(id) != null && practiceSnapshot != null) {
-            practiceSnapshot.restoreBeforeQuit(player);
+            practiceSnapshot.restoreBeforeQuit(player, plugin);
             DisguiseAPI.undisguiseToAll(player);
         }
 
@@ -2057,7 +2070,7 @@ public final class MobHuntGame implements Listener {
         if (active == null || !active.players.contains(id)) return;
         PlayerSnapshot matchSnapshot = active.snapshots.remove(id);
         if (matchSnapshot != null) {
-            matchSnapshot.restoreBeforeQuit(player);
+            matchSnapshot.restoreBeforeQuit(player, plugin);
             DisguiseAPI.undisguiseToAll(player);
         }
         active.players.remove(id);
@@ -2263,8 +2276,10 @@ public final class MobHuntGame implements Listener {
             });
         }
 
-        void restoreBeforeQuit(Player player) {
+        void restoreBeforeQuit(Player player, JavaPlugin plugin) {
+            if (location != null && location.getWorld() != null) player.teleport(location);
             restoreState(player);
+            if (plugin instanceof NebulaCore core) core.recordLogoutLocation(player, location);
         }
 
         private void restoreState(Player player) {
