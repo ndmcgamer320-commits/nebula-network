@@ -2260,16 +2260,19 @@ public final class MobHuntGame implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMobHuntShulkerHit(EntityDamageByEntityEvent event) {
-        if (!(event.getEntity() instanceof Player hider) || !(event.getDamager() instanceof Player hunter)) return;
-        Match active = match;
-        if (active == null || active.ending || active.roundEnded || !active.hunter.equals(hunter.getUniqueId())
-                || !active.aliveHiders.contains(hider.getUniqueId())) return;
+        if (!(event.getEntity() instanceof Player hider)) return;
+        Player hunter = null;
+        if (event.getDamager() instanceof Player direct) hunter = direct;
+        else if (event.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) hunter = shooter;
+        Match active = practiceSessions.getOrDefault(hider.getUniqueId(), match);
+        if (hunter == null || active == null || active.ending || active.roundEnded
+                || active.hunter == null || !active.hunter.equals(hunter.getUniqueId())
+                || !active.aliveHiders.contains(hider.getUniqueId())
+                || !hunter.getWorld().equals(hider.getWorld())) return;
         UUID id = hider.getUniqueId();
-        String mob = active.mobForms.getOrDefault(id, "PIG");
-        if (!"SHULKER".equals(mob) || !abilitiesEnabled(mob)) return;
+        if (!"SHULKER".equals(active.mobForms.getOrDefault(id, "PIG")) || !abilitiesEnabled("SHULKER")) return;
         long now = System.currentTimeMillis();
-        long ready = active.abilityReadyAt.getOrDefault(id, 0L);
-        if (now < ready) return;
+        if (now < active.abilityReadyAt.getOrDefault(id, 0L)) return;
         active.abilityReadyAt.put(id, now + 8000L);
         Location origin = hider.getLocation();
         org.bukkit.util.Vector away = origin.toVector().subtract(hunter.getLocation().toVector());
@@ -2284,20 +2287,38 @@ public final class MobHuntGame implements Listener {
         hunter.getWorld().playSound(hunter.getLocation(), org.bukkit.Sound.ENTITY_SHULKER_SHOOT, 1f, 0.8f);
     }
 
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMobHuntProjectileHit(org.bukkit.event.entity.ProjectileHitEvent event) {
+        if (!(event.getEntity().getShooter() instanceof Player hider)
+                || !(event.getHitEntity() instanceof Player hunter)) return;
+        Match active = practiceSessions.getOrDefault(hider.getUniqueId(), match);
+        if (active == null || active.ending || active.roundEnded || active.hunter == null
+                || !active.hunter.equals(hunter.getUniqueId())
+                || !active.aliveHiders.contains(hider.getUniqueId())) return;
+        String mob = active.mobForms.getOrDefault(hider.getUniqueId(), "PIG");
+        if (mob.equals("SNOW_GOLEM")) {
+            hunter.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 0, true, true, true));
+        } else if (mob.equals("LLAMA")) {
+            hunter.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 60, 0, true, true, true));
+        }
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onMobHuntSunlight(PlayerMoveEvent event) {
-        Match active = match;
         Player player = event.getPlayer();
+        Match active = practiceSessions.getOrDefault(player.getUniqueId(), match);
         if (active == null || active.ending || active.roundEnded || !active.aliveHiders.contains(player.getUniqueId())) return;
-        if (event.getTo() == null || (event.getFrom().getBlockX() == event.getTo().getBlockX()
-                && event.getFrom().getBlockY() == event.getTo().getBlockY()
-                && event.getFrom().getBlockZ() == event.getTo().getBlockZ())) return;
+        Location to = event.getTo();
+        if (to == null || (event.getFrom().getBlockX() == to.getBlockX()
+                && event.getFrom().getBlockY() == to.getBlockY()
+                && event.getFrom().getBlockZ() == to.getBlockZ())) return;
         String mob = active.mobForms.getOrDefault(player.getUniqueId(), "PIG");
         if (!mob.equals("ZOMBIE") && !mob.equals("PHANTOM")) return;
         if (!abilitiesEnabled(mob)) return;
         long time = player.getWorld().getTime();
-        boolean daylight = time < 12300L && time > 0L && player.getWorld().getHighestBlockYAt(player.getLocation()) <= player.getLocation().getBlockY()
-                && player.getLocation().getBlock().getLightFromSky() >= 12;
+        boolean exposedToSky = player.getWorld().getHighestBlockYAt(to) <= to.getBlockY()
+                && to.getBlock().getLightFromSky() >= 14;
+        boolean daylight = time < 12300L && time > 0L && exposedToSky;
         ItemStack helmet = player.getInventory().getHelmet();
         boolean protectedHead = helmet != null && !helmet.getType().isAir();
         if (daylight && !protectedHead && !player.getWorld().isThundering() && player.getFireTicks() <= 0) {
@@ -2309,11 +2330,11 @@ public final class MobHuntGame implements Listener {
     private void applyVanillaMobHit(Player mobPlayer, Player target, String mob) {
         if (!abilitiesEnabled(mob)) return;
         PotionEffect effect = switch (mob) {
-            case "WITHER_SKELETON" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
-            case "CAVE_SPIDER", "BEE", "BOGGED" -> new PotionEffect(PotionEffectType.POISON, 80, 0, true, true, true);
-            case "HUSK", "ZOMBIE", "ZOMBIE_HORSE", "ZOMBIE_NAUTILUS", "ZOMBIFIED_PIGLIN" -> new PotionEffect(PotionEffectType.HUNGER, 200, 0, true, true, true);
-            case "STRAY" -> new PotionEffect(PotionEffectType.SLOWNESS, 100, 0, true, true, true);
+            case "WITHER_SKELETON", "WITHER" -> new PotionEffect(PotionEffectType.WITHER, 100, 0, true, true, true);
+            case "BEE" -> new PotionEffect(PotionEffectType.POISON, 80, 0, true, true, true);
+            case "ZOMBIE" -> new PotionEffect(PotionEffectType.HUNGER, 120, 0, true, true, true);
             case "SHULKER" -> new PotionEffect(PotionEffectType.LEVITATION, 100, 0, true, true, true);
+            case "GUARDIAN" -> new PotionEffect(PotionEffectType.SLOWNESS, 60, 0, true, true, true);
             default -> null;
         };
         if (effect != null) {
@@ -2518,33 +2539,46 @@ public final class MobHuntGame implements Listener {
         world.setGameRule(GameRule.DO_MOB_SPAWNING, false);
         world.setGameRule(GameRule.KEEP_INVENTORY, true);
 
-        // Use a genuine vanilla-generated village in a normal overworld, not a
-        // plugin-built collection of placeholder houses. The workflow recreates
-        // this world from the fixed seed on each server start.
+        // Discover existing naturally generated villages only. No chunks are
+        // regenerated or cleared, so player-built map edits remain untouched.
         List<int[]> searchOrigins = List.of(
                 new int[]{0, 0}, new int[]{3600, 0}, new int[]{0, 3600},
                 new int[]{-3600, 0}, new int[]{0, -3600}, new int[]{3600, 3600},
-                new int[]{-3600, -3600});
+                new int[]{-3600, -3600}, new int[]{7200, 0}, new int[]{0, 7200},
+                new int[]{-7200, 0}, new int[]{0, -7200});
         Structure plainsVillage = Registry.STRUCTURE.get(NamespacedKey.minecraft("village_plains"));
-        if (plainsVillage == null) throw new IllegalStateException("Plains village structure is unavailable.");
+        Structure desertVillage = Registry.STRUCTURE.get(NamespacedKey.minecraft("village_desert"));
         arenas.clear();
-        for (int[] point : searchOrigins) {
-            Location origin = new Location(world, point[0], 80, point[1]);
-            StructureSearchResult result = world.locateNearestStructure(origin, plainsVillage, 128, false);
-            if (result == null) continue;
-            Location found = result.getLocation();
-            boolean duplicate = false;
-            for (Arena existing : arenas) {
-                double dx = existing.x - found.getBlockX();
-                double dz = existing.z - found.getBlockZ();
-                if (dx * dx + dz * dz < 1800.0 * 1800.0) { duplicate = true; break; }
+        Map<String, Structure> villageTypes = new LinkedHashMap<>();
+        if (plainsVillage != null) villageTypes.put("Plains Village", plainsVillage);
+        if (desertVillage != null) villageTypes.put("Desert Village", desertVillage);
+
+        for (Map.Entry<String, Structure> villageType : villageTypes.entrySet()) {
+            int foundForType = 0;
+            for (int[] point : searchOrigins) {
+                Location origin = new Location(world, point[0], 80, point[1]);
+                StructureSearchResult result = world.locateNearestStructure(origin, villageType.getValue(), 160, false);
+                if (result == null) continue;
+                Location found = result.getLocation();
+                boolean duplicate = false;
+                for (Arena existing : arenas) {
+                    double dx = existing.x - found.getBlockX();
+                    double dz = existing.z - found.getBlockZ();
+                    if (dx * dx + dz * dz < 1800.0 * 1800.0) { duplicate = true; break; }
+                }
+                if (!duplicate) {
+                    foundForType++;
+                    arenas.add(new Arena(villageType.getKey() + " " + foundForType, found.getBlockX(), found.getBlockZ()));
+                }
+                if (foundForType >= 5) break;
             }
-            if (!duplicate) arenas.add(new Arena("Village " + (arenas.size() + 1), found.getBlockX(), found.getBlockZ()));
-            if (arenas.size() >= 5) break;
         }
-        if (arenas.isEmpty()) throw new IllegalStateException("No vanilla-generated plains village found; refusing to build a fake village.");
+        if (arenas.isEmpty()) throw new IllegalStateException("No vanilla-generated plains or desert village found; refusing to build a fake village.");
         activateArena(arenas.get(0));
-        plugin.getLogger().info("Discovered " + arenas.size() + " naturally generated Mob Hunt village maps in seed " + world.getSeed() + ".");
+        long plainsCount = arenas.stream().filter(arena -> arena.name.startsWith("Plains")).count();
+        long desertCount = arenas.stream().filter(arena -> arena.name.startsWith("Desert")).count();
+        plugin.getLogger().info("Discovered " + plainsCount + " plains and " + desertCount
+                + " desert Mob Hunt village maps. Existing map blocks were not regenerated.");
     }
 
     private static final class Arena {
