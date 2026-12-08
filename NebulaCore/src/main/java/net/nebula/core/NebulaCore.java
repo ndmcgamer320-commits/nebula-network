@@ -292,7 +292,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 AuthMeApi authMe = AuthMeApi.getInstance();
                 if (authMe != null && authMe.isAuthenticated(player)) {
                     refreshAdminPermissions(player);
-                    returnPlayerToLobby(player);
+                    resumeAfterAuthentication(player);
                     player.sendMessage(PREFIX + ChatColor.LIGHT_PURPLE + "Welcome to Nebula Network! " + ChatColor.GRAY + "Use /menu to choose a game.");
                     Bukkit.broadcastMessage(PREFIX + ChatColor.WHITE + player.getName() + ChatColor.GRAY + " joined the network.");
                     cancel();
@@ -441,6 +441,45 @@ public final class NebulaCore extends JavaPlugin implements Listener {
                 (float) lastSurvival.getDouble(path + ".pitch"));
     }
 
+    private void resumeAfterAuthentication(Player player) {
+        String savedWorldName = lastSurvival.getString(player.getUniqueId() + ".last-world", "lobby");
+        World savedWorld = Bukkit.getWorld(savedWorldName);
+        if (isSurvivalWorld(savedWorld)) {
+            Location savedLocation = getLastSurvivalLocation(player, savedWorld);
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (!player.isOnline() || !savedWorld.isWorldLoaded(savedWorld.getChunkAt(savedLocation).getChunkKey())) return;
+                player.setGameMode(org.bukkit.GameMode.SURVIVAL);
+                player.setAllowFlight(false);
+                player.setFlying(false);
+                player.teleport(savedLocation);
+                player.setFallDistance(0f);
+                if (hud != null) hud.refreshPlayer(player);
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Returned to your saved Survival location. Your inventory was preserved.");
+            }, 2L);
+            return;
+        }
+        returnPlayerToLobby(player);
+    }
+
+    /** Persist the world/location to resume after authentication without replacing the player's inventory. */
+    public void recordLogoutLocation(Player player, Location location) {
+        if (player == null || location == null || location.getWorld() == null || lastSurvival == null) return;
+        World savedWorld = location.getWorld();
+        String path = player.getUniqueId() + ".last-world";
+        if (isSurvivalWorld(savedWorld)) {
+            lastSurvival.set(path, savedWorld.getName());
+            saveSurvivalLocation(player, location);
+        } else {
+            lastSurvival.set(path, "lobby");
+        }
+        try {
+            lastSurvival.save(lastSurvivalFile);
+        } catch (java.io.IOException ex) {
+            getLogger().warning("Could not save logout destination for " + player.getName() + ": " + ex.getMessage());
+        }
+    }
+
+
     @EventHandler public void onArenaQuit(PlayerQuitEvent e) {
         UUID leavingId = e.getPlayer().getUniqueId();
         UUID pendingTarget = outgoingTpa.remove(leavingId);
@@ -449,7 +488,7 @@ public final class NebulaCore extends JavaPlugin implements Listener {
         if (pendingRequester != null) outgoingTpa.remove(pendingRequester, leavingId);
         PermissionAttachment adminAttachment = adminCommandAttachments.remove(e.getPlayer().getUniqueId());
         if (adminAttachment != null) e.getPlayer().removeAttachment(adminAttachment);
-        saveSurvivalLocation(e.getPlayer(), e.getPlayer().getWorld());
+        recordLogoutLocation(e.getPlayer(), e.getPlayer().getLocation());
         // Preserve edited arena builds when the last player leaves.
     }
 
