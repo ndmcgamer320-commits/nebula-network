@@ -436,6 +436,36 @@ public final class MobHuntGame implements Listener {
     }
 
     public void handleCommand(Player player, String[] args) {
+        if (args.length > 0 && args[0].equalsIgnoreCase("flyhigh")) {
+            if (args.length == 1) {
+                player.sendMessage(PREFIX + "Current maximum flying height: " + flyHighLimit() + " blocks above local ground.");
+                player.sendMessage(PREFIX + "Usage: /mobhunt flyhigh set <blocks>");
+                return;
+            }
+            if (args.length >= 2 && args[1].equalsIgnoreCase("set")) {
+                if (!player.isOp() && !player.hasPermission("nebulacore.admin")) {
+                    player.sendMessage(PREFIX + ChatColor.RED + "Admin permission required.");
+                    return;
+                }
+                if (args.length == 2) {
+                    pendingFlyHeightEdits.put(player.getUniqueId(), "true");
+                    player.closeInventory();
+                    player.sendMessage(PREFIX + ChatColor.YELLOW + "Type the maximum flying height in blocks (5-100), or type cancel.");
+                    return;
+                }
+                Integer value = parseInteger(args[2]);
+                if (value == null || value < 5 || value > 100) {
+                    player.sendMessage(PREFIX + ChatColor.RED + "Choose a whole number from 5 to 100.");
+                    return;
+                }
+                plugin.getConfig().set("mobhunt.fly-high-limit", value);
+                plugin.saveConfig();
+                player.sendMessage(PREFIX + ChatColor.GREEN + "Maximum flying height set to " + value + " blocks above local ground.");
+                return;
+            }
+            player.sendMessage(PREFIX + "Usage: /mobhunt flyhigh [set <blocks>]");
+            return;
+        }
         if (args.length > 0 && args[0].equalsIgnoreCase("tags")) {
             openRoleTagEditor(player);
             return;
@@ -458,6 +488,36 @@ public final class MobHuntGame implements Listener {
             case "practice" -> { if (args.length > 1 && args[1].equalsIgnoreCase("leave")) leavePractice(player); else startPractice(player); }
             default -> player.sendMessage(PREFIX + "Use /mobhunt [join|leave|status|settings|stats|spectate|practice [leave]|tags].");
         }
+    }
+
+    @EventHandler
+    public void onFlyHeightEditChat(AsyncPlayerChatEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        if (pendingFlyHeightEdits.remove(id) == null) return;
+        event.setCancelled(true);
+        String input = event.getMessage().trim();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Player player = Bukkit.getPlayer(id);
+            if (player == null || !player.isOnline()) return;
+            if (!player.isOp() && !player.hasPermission("nebulacore.admin")) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Admin permission required.");
+                return;
+            }
+            if (input.equalsIgnoreCase("cancel")) {
+                player.sendMessage(PREFIX + "Fly-height edit cancelled.");
+                return;
+            }
+            Integer value = parseInteger(input);
+            if (value == null || value < 5 || value > 100) {
+                player.sendMessage(PREFIX + ChatColor.RED + "Choose a whole number from 5 to 100.");
+                pendingFlyHeightEdits.put(id, "true");
+                player.sendMessage(PREFIX + "Type the height again, or cancel.");
+                return;
+            }
+            plugin.getConfig().set("mobhunt.fly-high-limit", value);
+            plugin.saveConfig();
+            player.sendMessage(PREFIX + ChatColor.GREEN + "Maximum flying height set to " + value + " blocks above local ground.");
+        });
     }
 
     private void sendStatus(Player player) {
