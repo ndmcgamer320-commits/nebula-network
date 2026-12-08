@@ -1392,6 +1392,11 @@ public final class NebulaCore extends JavaPlugin implements Listener {
             if (sender instanceof Player p) games.handleBedWarsCommand(p, args); else sender.sendMessage("Players only.");
             return true;
         }
+        if (command.getName().equalsIgnoreCase("adminmobhunt")) {
+            if (mobHunt != null) mobHunt.handleAdminCommand(sender, args);
+            else sender.sendMessage(PREFIX + ChatColor.RED + "Mob Hunt is temporarily unavailable.");
+            return true;
+        }
         if (command.getName().equalsIgnoreCase("mobhunt")) {
             if (sender instanceof Player p) {
                 if (mobHunt != null) mobHunt.handleCommand(p, args);
