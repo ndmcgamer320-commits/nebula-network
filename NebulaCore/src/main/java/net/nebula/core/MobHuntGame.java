@@ -1067,20 +1067,29 @@ public final class MobHuntGame implements Listener {
     }
     private void openMobPicker(Player player, String filter) {
         filter = filter == null ? "" : filter.trim().replace(' ', '_');
+        UUID id = player.getUniqueId();
+        mobPickerFilters.put(id, filter);
+        int page = Math.max(0, mobPickerPages.getOrDefault(id, 0));
+        List<String> matches = availableMobTypes().stream().filter(mob -> matchesMobFilter(mob, filter)).toList();
+        int pages = Math.max(1, (matches.size() + 44) / 45);
+        page = Math.min(page, pages - 1);
+        mobPickerPages.put(id, page);
         Inventory inv = Bukkit.createInventory(null, 54, MOB_PICK_TITLE);
-        int slot = 0;
-        for (String mob : availableMobTypes()) {
-            if (!matchesMobFilter(mob, filter)) continue;
+        int first = page * 45;
+        for (int i = first; i < Math.min(matches.size(), first + 45); i++) {
+            String mob = matches.get(i);
             Material icon;
             try { icon = Material.valueOf(mob + "_SPAWN_EGG"); } catch (IllegalArgumentException ex) { icon = Material.PAPER; }
-            if (slot >= 45) break;
-            inv.setItem(slot++, named(icon, ChatColor.GREEN + pretty(mob), "Click to choose this mob", mobDescription(mob), "Passive traits apply automatically"));
+            inv.setItem(i - first, named(icon, ChatColor.GREEN + pretty(mob), "Click to choose this mob", mobDescription(mob), "Passive traits apply automatically"));
         }
         inv.setItem(45, named(Material.GRASS_BLOCK, ChatColor.GREEN + "Passive", "Show peaceful and neutral mobs"));
         inv.setItem(46, named(Material.IRON_SWORD, ChatColor.RED + "Hostile", "Show hostile mobs"));
         inv.setItem(47, named(Material.NETHER_STAR, ChatColor.LIGHT_PURPLE + "Special", "Show rare and utility mobs"));
         inv.setItem(48, named(Material.CHEST, ChatColor.YELLOW + "All Mobs", "Show the full mob list"));
         inv.setItem(49, named(Material.COMPASS, ChatColor.AQUA + "Search mobs", "Click, then type a mob name in chat", "Current filter: " + (filter.isBlank() ? "all mobs" : filter)));
+        inv.setItem(50, named(Material.ARROW, ChatColor.YELLOW + "Previous page", "Go to the previous mob page"));
+        inv.setItem(51, named(Material.PAPER, ChatColor.WHITE + "Page " + (page + 1) + "/" + pages, matches.size() + " matching mobs"));
+        inv.setItem(52, named(Material.ARROW, ChatColor.YELLOW + "Next page", "Go to the next mob page"));
         inv.setItem(53, named(Material.BARRIER, ChatColor.RED + "Random mob", "Choose a random mob"));
         player.openInventory(inv);
     }
@@ -1122,8 +1131,15 @@ public final class MobHuntGame implements Listener {
         if (active == null || active.roundEnded || (!practice && !active.mobPickPending.contains(player.getUniqueId()))) return;
         int slot = event.getRawSlot();
         if (slot == 45 || slot == 46 || slot == 47 || slot == 48) {
+            mobPickerPages.put(player.getUniqueId(), 0);
             String category = slot == 45 ? "passive" : slot == 46 ? "hostile" : slot == 47 ? "special" : "";
             openMobPicker(player, category);
+            return;
+        }
+        if (slot == 50 || slot == 52) {
+            int current = mobPickerPages.getOrDefault(player.getUniqueId(), 0);
+            mobPickerPages.put(player.getUniqueId(), Math.max(0, current + (slot == 50 ? -1 : 1)));
+            openMobPicker(player, mobPickerFilters.getOrDefault(player.getUniqueId(), ""));
             return;
         }
         if (slot == 49) {
@@ -1156,7 +1172,7 @@ public final class MobHuntGame implements Listener {
             if (player != null && active != null && (practiceSessions.containsKey(id) || active.mobPickPending.contains(id))) {
                 String normalized = query.toUpperCase(java.util.Locale.ROOT).replace(' ', '_');
                 boolean found = availableMobTypes().stream().anyMatch(m -> m.contains(normalized));
-                if (found) openMobPicker(player, query);
+                if (found) { mobPickerPages.put(id, 0); openMobPicker(player, query); }
                 else {
                     player.sendMessage(PREFIX + ChatColor.RED + "No matching mob. Try a name such as wolf, bee, or warden.");
                     openMobPicker(player, "");
